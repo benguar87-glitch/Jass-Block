@@ -171,6 +171,8 @@
     .round-entry-table input { width:100%; box-sizing:border-box; height:40px; }
     .match-checkbox { display:flex; align-items:center; gap:6px; font-size:14px; color: var(--color-muted-text); justify-content:center; }
     .match-checkbox input { margin:0; width:auto; }
+    .round-team-options { display:flex; align-items:center; justify-content:space-around; gap:8px; flex-wrap:wrap; }
+    .beta-round-hint { margin:8px 0; font-size:13px; color:var(--color-muted-text); }
     .round-entry-hints { display:flex; flex-wrap:wrap; gap:10px; }
     .round-submit { margin-top:6px; }
     .round-entry-hints .hint { flex:1 1 45%; margin:0; }
@@ -299,23 +301,42 @@
               <tr>
                 <td>
                   <input id="roundTeam1" type="number" min="0" max="260" step="1" inputmode="numeric" pattern="\d*" placeholder="80">
-                  <label class="match-checkbox">
-                    <input type="checkbox" id="roundMatch1">
-                    Match
-                  </label>
                 </td>
                 <td><input id="roundWeis1" type="number" min="0" max="990" step="10" inputmode="numeric" pattern="\d*" placeholder="0"></td>
                 <td>
                   <input id="roundTeam2" type="number" min="0" max="260" step="1" inputmode="numeric" pattern="\d*" placeholder="80">
-                  <label class="match-checkbox">
-                    <input type="checkbox" id="roundMatch2">
-                    Match
-                  </label>
                 </td>
                 <td><input id="roundWeis2" type="number" min="0" max="990" step="10" inputmode="numeric" pattern="\d*" placeholder="0"></td>
               </tr>
+              <tr>
+                <td colspan="2">
+                  <div class="round-team-options">
+                    <label class="match-checkbox">
+                      <input type="checkbox" id="roundMatch1">
+                      Match
+                    </label>
+                    <label class="match-checkbox beta-finish-option" hidden>
+                      <input type="checkbox" id="roundFinish1">
+                      Fertig
+                    </label>
+                  </div>
+                </td>
+                <td colspan="2">
+                  <div class="round-team-options">
+                    <label class="match-checkbox">
+                      <input type="checkbox" id="roundMatch2">
+                      Match
+                    </label>
+                    <label class="match-checkbox beta-finish-option" hidden>
+                      <input type="checkbox" id="roundFinish2">
+                      Fertig
+                    </label>
+                  </div>
+                </td>
+              </tr>
             </tbody>
           </table>
+          <div id="betaRoundHint" class="beta-round-hint" hidden>Bei „Fertig“ werden nur die Punkte dieses Teams für die Runde gewertet. Das Team muss mit diesen Punkten sein Ziel erreichen.</div>
           <div class="round-entry-hints">
             <span class="hint" id="roundHint1"></span>
             <span class="hint" id="weisHint1"></span>
@@ -403,8 +424,16 @@
       </label>
     </div>
 
+    <div class="field" style="margin-bottom: 20px;">
+      <label class="match-checkbox" style="justify-content: flex-start; font-weight:bold; color:var(--color-text);">
+        <input type="checkbox" id="betaProgramEnabled">
+        Am BETA-Programm teilnehmen
+      </label>
+      <div style="font-size: 12px; color: var(--color-muted-text); margin-top: 4px;">Aktiviert neue Beta-Funktionen. Deine Teilnahme wird auf diesem Gerät gespeichert.</div>
+    </div>
+
     <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--color-border-soft); text-align: center; font-size: 12px; color: var(--color-muted-text);">
-      Jass-Block v32 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
+      Jass-Block v34 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
     </div>
   </div>
 </div>
@@ -546,7 +575,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       // Register without timestamp to avoid infinite reload loops
-      navigator.serviceWorker.register('./service-worker.js?v=32')
+      navigator.serviceWorker.register('./service-worker.js?v=34')
         .then(registration => {
           console.log('ServiceWorker registered');
           // Check for updates

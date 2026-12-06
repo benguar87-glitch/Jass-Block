@@ -356,20 +356,22 @@ function addRound() {
 
   // Keine Prüfung für gereizte/ungerade Spielerzahl mehr
 
-  // Kartenpunkte: nur eines der Felder muss ausgefüllt sein; das andere wird berechnet (gesamt 160)
+  // In normal rounds, calculate a missing team's points from the 160-point total.
   const roundTeam1Input = document.getElementById("roundTeam1");
   const roundTeam2Input = document.getElementById("roundTeam2");
   const match1Checkbox = document.getElementById("roundMatch1");
   const match2Checkbox = document.getElementById("roundMatch2");
+  const finish1Checkbox = document.getElementById("roundFinish1");
+  const finish2Checkbox = document.getElementById("roundFinish2");
   const r1val = roundTeam1Input.value;
   const r2val = roundTeam2Input.value;
   let base1 = r1val === "" ? null : Number(r1val);
   let base2 = r2val === "" ? null : Number(r2val);
 
-
-
   const match1 = (match1Checkbox?.checked === true) || base1 === 260;
   const match2 = (match2Checkbox?.checked === true) || base2 === 260;
+  const finish1 = isBetaProgramEnabled() && finish1Checkbox?.checked === true;
+  const finish2 = isBetaProgramEnabled() && finish2Checkbox?.checked === true;
   if (match1) {
     base1 = 260;
     if (match1Checkbox) match1Checkbox.checked = true;
@@ -387,22 +389,48 @@ function addRound() {
   // Weisungen müssen Vielfache von 10 sein
   if ((weis1 % 10) !== 0 || (weis2 % 10) !== 0) { alert("Weis muss ein Vielfaches von 10 sein (0, 10, 20, ...)."); return; }
 
-  // Match-Regel: bei Match 260 Kartenpunkte, Gegner 0
-  if (match1) { base2 = 0; }
-  if (match2) { base1 = 0; }
-
-  // Berechne fehlende Kartenpunkte
-  if (base1 === null && base2 === null) {
-    alert("Bitte die Kartenpunkte für mindestens ein Team eingeben."); return;
-  }
-  if (base1 === null) base1 = 160 - base2;
-  if (base2 === null) base2 = 160 - base1;
-
-  // Validierungen: Normale Runden müssen Kartenpunkte 1..159 haben (wenn angegeben).
   if (match1 && match2) {
     alert("Nur ein Team kann ein Match spielen.");
     return;
   }
+
+  if (finish1 && finish2) {
+    alert("Nur ein Team kann als fertig markiert werden.");
+    return;
+  }
+
+  if (finish1 || finish2) {
+    const finishingBase = finish1 ? base1 : base2;
+    const opposingMatch = finish1 ? match2 : match1;
+    if (opposingMatch) {
+      alert("Nur das fertige Team kann in dieser Runde ein Match markieren.");
+      return;
+    }
+    if (finishingBase === null) {
+      alert("Bitte die Kartenpunkte des fertigen Teams eingeben.");
+      return;
+    }
+    if (finish1) {
+      base2 = 0;
+      weis2 = 0;
+    } else {
+      base1 = 0;
+      weis1 = 0;
+    }
+  } else {
+    // Match-Regel: bei Match 260 Kartenpunkte, Gegner 0
+    if (match1) { base2 = 0; }
+    if (match2) { base1 = 0; }
+
+    // Berechne fehlende Kartenpunkte
+    if (base1 === null && base2 === null) {
+      alert("Bitte die Kartenpunkte für mindestens ein Team eingeben."); return;
+    }
+    if (base1 === null) base1 = 160 - base2;
+    if (base2 === null) base2 = 160 - base1;
+  }
+
+  // Normale Runden müssen Kartenpunkte zwischen 0 und 160 haben (oder 260 für Match).
   if (!match1 && !match2) {
     if (base1 !== null && !isCardPointValueAllowed(base1)) { alert("Kartenpunkte müssen 0-160 oder 260 sein."); return; }
     if (base2 !== null && !isCardPointValueAllowed(base2)) { alert("Kartenpunkte müssen 0-160 oder 260 sein."); return; }
@@ -410,6 +438,19 @@ function addRound() {
 
   let p1 = base1 + weis1;
   let p2 = base2 + weis2;
+
+  if (finish1 || finish2) {
+    const team = finish1 ? 1 : 2;
+    const teamPoints = team === 1 ? p1 : p2;
+    const currentPoints = (team === 1 ? roundsTeam1 : roundsTeam2).reduce((sum, points) => sum + points, 0);
+    const targetPoints = getTargetPoints(team);
+    if (currentPoints + teamPoints < targetPoints) {
+      const teamName = document.getElementById(`team${team}Name`).value || `Team ${team}`;
+      const shortfall = targetPoints - currentPoints - teamPoints;
+      alert(`${teamName} erreicht das Ziel mit diesen Punkten noch nicht. Es fehlen noch ${shortfall} Punkte. Bitte Punktzahl korrigieren oder „Fertig“ deaktivieren, um die Runde normal zu zählen.`);
+      return;
+    }
+  }
 
   roundsTeam1.push(p1);
   roundsTeam2.push(p2);
@@ -425,6 +466,8 @@ function addRound() {
   document.getElementById("roundWeis2").value = "";
   if (match1Checkbox) match1Checkbox.checked = false;
   if (match2Checkbox) match2Checkbox.checked = false;
+  if (finish1Checkbox) finish1Checkbox.checked = false;
+  if (finish2Checkbox) finish2Checkbox.checked = false;
   // Re-enable both card inputs after adding round
   document.getElementById("roundTeam1").disabled = false;
   document.getElementById("roundTeam2").disabled = false;
@@ -1189,9 +1232,16 @@ function setupRoundInputToggle() {
   const r2 = document.getElementById("roundTeam2");
   const m1 = document.getElementById("roundMatch1");
   const m2 = document.getElementById("roundMatch2");
+  const f1 = document.getElementById("roundFinish1");
+  const f2 = document.getElementById("roundFinish2");
   if (!r1 || !r2) return;
   function updateToggle(changed, other, matchBox, oppositeMatchBox) {
     const val = changed.value.toString().trim();
+    if (isBetaProgramEnabled() && ((f1 && f1.checked) || (f2 && f2.checked))) {
+      other.disabled = false;
+      if (val === '' && matchBox) matchBox.checked = false;
+      return;
+    }
     if (val === '') {
       other.disabled = false;
       other.value = '';
@@ -1221,12 +1271,36 @@ function setupRoundInputToggle() {
       ownInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
+  function wireFinishCheckbox(finishBox, oppositeFinishBox) {
+    if (!finishBox) return;
+    finishBox.addEventListener('change', () => {
+      if (finishBox.checked) {
+        if (oppositeFinishBox) oppositeFinishBox.checked = false;
+        r1.disabled = false;
+        r2.disabled = false;
+      } else {
+        const firstInput = r1.value.trim() ? r1 : r2;
+        const otherInput = firstInput === r1 ? r2 : r1;
+        const matchBox = firstInput === r1 ? m1 : m2;
+        const oppositeMatchBox = firstInput === r1 ? m2 : m1;
+        if (firstInput.value.trim()) {
+          updateToggle(firstInput, otherInput, matchBox, oppositeMatchBox);
+        } else {
+          r1.disabled = false;
+          r2.disabled = false;
+        }
+      }
+      updateAddButtonState();
+    });
+  }
   r1.addEventListener('input', ()=>updateToggle(r1,r2,m1,m2));
   r2.addEventListener('input', ()=>updateToggle(r2,r1,m2,m1));
   r1.addEventListener('blur', ()=>{ if (r1.value.toString().trim() === '' && r2.value.toString().trim() === '') r2.disabled = false; });
   r2.addEventListener('blur', ()=>{ if (r2.value.toString().trim() === '' && r1.value.toString().trim() === '') r1.disabled = false; });
   wireMatchCheckbox(m1, r1, m2);
   wireMatchCheckbox(m2, r2, m1);
+  wireFinishCheckbox(f1, f2);
+  wireFinishCheckbox(f2, f1);
   updateToggle(r1,r2,m1,m2);
   updateToggle(r2,r1,m2,m1);
 }
@@ -1317,7 +1391,11 @@ function updateAddButtonState() {
 
   // Need at least one card input (260 now implies a match implicitly)
   const hasCardInput = (r1 && r1.value.toString().trim() !== '') || (r2 && r2.value.toString().trim() !== '');
-  btn.disabled = !hasCardInput;
+  const hasFinishSelected = isBetaProgramEnabled() && (
+    document.getElementById('roundFinish1')?.checked ||
+    document.getElementById('roundFinish2')?.checked
+  );
+  btn.disabled = !hasCardInput && !hasFinishSelected;
 }
 
 function setupAddButtonToggle() {
@@ -1400,6 +1478,20 @@ function closeSettings() {
   overlay.setAttribute('aria-hidden', 'true');
 }
 
+function isBetaProgramEnabled() {
+  return localStorage.getItem('jassBetaProgramEnabled') === 'true';
+}
+
+function updateBetaScoringControls() {
+  const enabled = isBetaProgramEnabled();
+  ['roundFinish1', 'roundFinish2'].forEach(id => {
+    const checkbox = document.getElementById(id);
+    if (checkbox && checkbox.parentElement) checkbox.parentElement.hidden = !enabled;
+  });
+  const hint = document.getElementById('betaRoundHint');
+  if (hint) hint.hidden = !enabled;
+}
+
 // --- Camera Scan Logic ---
 
 let selectedTrump = null;
@@ -1411,6 +1503,29 @@ let currentScanSessionPoints = 0;
 const apiKeyInput = document.getElementById('openaiApiKey');
 const showAiDetailsInput = document.getElementById('showAiDetails');
 const showZeroPointCardsSettings = document.getElementById('showZeroPointCardsSettings');
+const betaProgramInput = document.getElementById('betaProgramEnabled');
+const finishTeam1Input = document.getElementById('roundFinish1');
+const finishTeam2Input = document.getElementById('roundFinish2');
+
+if (betaProgramInput) {
+  betaProgramInput.checked = isBetaProgramEnabled();
+  betaProgramInput.addEventListener('change', () => {
+    localStorage.setItem('jassBetaProgramEnabled', betaProgramInput.checked);
+    if (!betaProgramInput.checked) {
+      if (finishTeam1Input) finishTeam1Input.checked = false;
+      if (finishTeam2Input) finishTeam2Input.checked = false;
+      const roundTeam1Input = document.getElementById('roundTeam1');
+      const roundTeam2Input = document.getElementById('roundTeam2');
+      if (roundTeam1Input.value.trim()) {
+        roundTeam1Input.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (roundTeam2Input.value.trim()) {
+        roundTeam2Input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    updateBetaScoringControls();
+  });
+}
+updateBetaScoringControls();
 
 if (apiKeyInput) {
   const savedKey = localStorage.getItem('openaiApiKey');
