@@ -43,6 +43,7 @@
       --color-danger: #fb7185;
       --color-overlay-rgb: 2, 6, 23;
     }
+    [hidden] { display:none !important; }
     [data-theme="dark"] .round-entry-table th,
     [data-theme="dark"] .round-details-table th,
     [data-theme="dark"] .team-breakdown-table th {
@@ -172,7 +173,10 @@
     .match-checkbox { display:flex; align-items:center; gap:6px; font-size:14px; color: var(--color-muted-text); justify-content:center; }
     .match-checkbox input { margin:0; width:auto; }
     .round-team-options { display:flex; align-items:center; justify-content:space-around; gap:8px; flex-wrap:wrap; }
-    .beta-round-hint { margin:8px 0; font-size:13px; color:var(--color-muted-text); }
+    .beta-trump-button { width:100%; margin:0 0 10px; }
+    .check-help-group { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; }
+    .help-icon { width:20px; height:20px; margin:0; padding:0; border:1px solid var(--color-border); border-radius:50%; background:var(--color-surface); color:var(--color-muted-text); font-size:13px; line-height:18px; cursor:pointer; }
+    .round-help-text { flex-basis:100%; color:var(--color-muted-text); font-size:12px; line-height:1.35; text-align:center; }
     .round-entry-hints { display:flex; flex-wrap:wrap; gap:10px; }
     .round-submit { margin-top:6px; }
     .round-entry-hints .hint { flex:1 1 45%; margin:0; }
@@ -207,9 +211,12 @@
     #deleteConfirmOverlay .confirmation-actions .neutral, #deleteGameConfirmOverlay .confirmation-actions .neutral { background:#e2e8f0; color:#0f172a; }
     #deleteConfirmOverlay .confirmation-actions .danger, #deleteGameConfirmOverlay .confirmation-actions .danger { background:var(--color-danger); color:#fff; }
     
-    #scanContextOverlay, #settingsOverlay { position:fixed; inset:0; background:rgba(var(--color-overlay-rgb),0.85); display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity 0.2s ease-in-out; z-index:40; }
-    #scanContextOverlay.active, #settingsOverlay.active { opacity:1; pointer-events:auto; }
-    #scanContextOverlay .confirmation-card, #settingsOverlay .confirmation-card { position:relative; padding:20px; border-radius:20px; background: var(--color-surface); box-shadow:0 25px 45px rgba(0,0,0,0.5); text-align:center; color:var(--color-text); max-height: 90vh; overflow-y: auto; }
+    #scanContextOverlay, #settingsOverlay, #trumpRecommendationOverlay { position:fixed; inset:0; background:rgba(var(--color-overlay-rgb),0.85); display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity 0.2s ease-in-out; z-index:40; }
+    #scanContextOverlay.active, #settingsOverlay.active, #trumpRecommendationOverlay.active { opacity:1; pointer-events:auto; }
+    #scanContextOverlay .confirmation-card, #settingsOverlay .confirmation-card, #trumpRecommendationOverlay .confirmation-card { position:relative; padding:20px; border-radius:20px; background: var(--color-surface); box-shadow:0 25px 45px rgba(0,0,0,0.5); text-align:center; color:var(--color-text); max-height: 90vh; overflow-y: auto; }
+    .recommendation-result { margin:12px 0; padding:12px; border:1px solid var(--color-border-soft); border-radius:10px; background:var(--color-fill-muted); text-align:left; }
+    .recommendation-result h4 { margin:0 0 6px; }
+    .recommendation-result p { margin:6px 0; }
     .trump-btn { padding: 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-fill-muted); cursor: pointer; font-size: 14px; color: var(--color-text); }
     .trump-btn.selected { background: var(--color-primary); color: var(--color-primary-contrast); border-color: var(--color-primary); }
     .team-select-btn { flex: 1; padding: 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-fill-muted); cursor: pointer; font-weight: bold; color: var(--color-text); }
@@ -284,6 +291,7 @@
     <div class="breakdown-content expanded" id="pointsBreakdownContent">
       <div class="breakdown-content expanded" id="newRoundBreakdownContent">
         <div class="round-entry-table-wrapper">
+          <button type="button" id="trumpRecommendBtn" class="primary beta-trump-button beta-only-control" hidden onclick="openTrumpRecommendation()">🃏 Trumpf empfehlen (BETA)</button>
           <table class="round-entry-table">
             <thead>
               <tr>
@@ -311,32 +319,47 @@
               <tr>
                 <td colspan="2">
                   <div class="round-team-options">
-                    <label class="match-checkbox">
-                      <input type="checkbox" id="roundMatch1">
-                      Match
-                    </label>
-                    <label class="match-checkbox beta-finish-option" hidden>
-                      <input type="checkbox" id="roundFinish1">
-                      Fertig
-                    </label>
+                    <span class="check-help-group">
+                      <label class="match-checkbox">
+                        <input type="checkbox" id="roundMatch1">
+                        Match
+                      </label>
+                      <button type="button" class="help-icon" aria-label="Erklärung zu Match" aria-expanded="false" onclick="toggleRoundHelp(this)">?</button>
+                      <span class="round-help-text" hidden>Match bedeutet, dass ein Team alle Stiche der Runde gemacht hat. Es zählt als 260 Kartenpunkte.</span>
+                    </span>
+                    <span class="check-help-group beta-only-control" hidden>
+                      <label class="match-checkbox">
+                        <input type="checkbox" id="roundFinish1">
+                        Fertig
+                      </label>
+                      <button type="button" class="help-icon" aria-label="Erklärung zu Fertig" aria-expanded="false" onclick="toggleRoundHelp(this)">?</button>
+                      <span class="round-help-text" hidden>Das Team hat sein Punktziel während der Runde erreicht. Beim Eintragen werden die Punkte des anderen Teams nicht gewertet; dessen Kurve endet im Diagramm.</span>
+                    </span>
                   </div>
                 </td>
                 <td colspan="2">
                   <div class="round-team-options">
-                    <label class="match-checkbox">
-                      <input type="checkbox" id="roundMatch2">
-                      Match
-                    </label>
-                    <label class="match-checkbox beta-finish-option" hidden>
-                      <input type="checkbox" id="roundFinish2">
-                      Fertig
-                    </label>
+                    <span class="check-help-group">
+                      <label class="match-checkbox">
+                        <input type="checkbox" id="roundMatch2">
+                        Match
+                      </label>
+                      <button type="button" class="help-icon" aria-label="Erklärung zu Match" aria-expanded="false" onclick="toggleRoundHelp(this)">?</button>
+                      <span class="round-help-text" hidden>Match bedeutet, dass ein Team alle Stiche der Runde gemacht hat. Es zählt als 260 Kartenpunkte.</span>
+                    </span>
+                    <span class="check-help-group beta-only-control" hidden>
+                      <label class="match-checkbox">
+                        <input type="checkbox" id="roundFinish2">
+                        Fertig
+                      </label>
+                      <button type="button" class="help-icon" aria-label="Erklärung zu Fertig" aria-expanded="false" onclick="toggleRoundHelp(this)">?</button>
+                      <span class="round-help-text" hidden>Das Team hat sein Punktziel während der Runde erreicht. Beim Eintragen werden die Punkte des anderen Teams nicht gewertet; dessen Kurve endet im Diagramm.</span>
+                    </span>
                   </div>
                 </td>
               </tr>
             </tbody>
           </table>
-          <div id="betaRoundHint" class="beta-round-hint" hidden>Bei „Fertig“ werden nur die Punkte dieses Teams für die Runde gewertet. Das Team muss mit diesen Punkten sein Ziel erreichen.</div>
           <div class="round-entry-hints">
             <span class="hint" id="roundHint1"></span>
             <span class="hint" id="weisHint1"></span>
@@ -408,7 +431,7 @@
     <div class="field" style="margin-bottom: 20px;">
       <label style="font-weight:bold; display:block; margin-bottom:8px;">OpenAI API Key</label>
       <input id="openaiApiKey" class="medium" type="password" placeholder="sk-..." style="width: 100%; max-width: 100%;">
-      <div style="font-size: 12px; color: var(--color-muted-text); margin-top: 4px;">Für die Kamera-Scan Funktion. Wird nur lokal gespeichert.</div>
+      <div style="font-size: 12px; color: var(--color-muted-text); margin-top: 4px;">Für Kamera-Scan und Trumpfempfehlung. Wird nur lokal gespeichert.</div>
     </div>
 
     <div class="field" style="margin-bottom: 20px;">
@@ -433,7 +456,7 @@
     </div>
 
     <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--color-border-soft); text-align: center; font-size: 12px; color: var(--color-muted-text);">
-      Jass-Block v34 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
+      Jass-Block v37 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
     </div>
   </div>
 </div>
@@ -478,7 +501,7 @@
     <div id="scanPreview" style="margin-bottom: 15px; text-align: center; display: none;">
       <img id="scanPreviewImg" style="max-width: 100%; max-height: 300px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
     </div>
-    
+
     <div id="scanControls">
       <div class="field">
         <label>Trumpf wählen:</label>
@@ -551,6 +574,48 @@
   </div>
 </div>
 
+<input type="file" id="trumpRecommendationCameraInput" accept="image/*" capture="environment" style="display:none;" onchange="handleTrumpRecommendationPhoto(this)">
+<div id="trumpRecommendationOverlay" aria-hidden="true" role="dialog" aria-modal="true">
+  <div class="confirmation-card" style="width:90%; max-width:520px; text-align:left;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+      <h3 style="margin:0;">Trumpf empfehlen</h3>
+      <button type="button" onclick="closeTrumpRecommendation()" aria-label="Schließen" style="background:none; border:none; font-size:24px; cursor:pointer; color:var(--color-text);">✕</button>
+    </div>
+    <p style="font-size:14px; color:var(--color-muted-text);">Fotografiere deine Hand. Lege bereits abgelegte Karten getrennt daneben, damit sie bei der Empfehlung berücksichtigt werden. Das Bild wird zur Analyse an OpenAI gesendet.</p>
+    <div id="trumpRecommendationPreview" style="display:none; text-align:center; margin:12px 0;">
+      <img id="trumpRecommendationPreviewImg" alt="Foto deiner Jasskarten" style="max-width:100%; max-height:260px; border-radius:8px;">
+    </div>
+    <div class="field" style="display:block; margin:10px 0;">
+      <label for="trumpRecommendationPlayers" style="display:block;">Spiel erkannt / Spielerzahl</label>
+      <select id="trumpRecommendationPlayers" style="width:100%; padding:8px;">
+        <option value="auto">Automatisch erkennen</option>
+        <option value="3">3er</option>
+        <option value="4">4er</option>
+        <option value="5">5er</option>
+        <option value="6">6er</option>
+      </select>
+    </div>
+    <div class="field" id="trumpRecommendationPhaseField" style="display:none; margin:10px 0;">
+      <label for="trumpRecommendationPhase" style="display:block;">Spielphase</label>
+      <select id="trumpRecommendationPhase" style="width:100%; padding:8px;">
+        <option value="auto">Automatisch erkennen</option>
+        <option value="beforePickup">Vor Aufnahme der Karten aus der Mitte</option>
+        <option value="exchange">Aufgenommen, noch am Ablegen</option>
+        <option value="afterDiscard">Nach dem Ablegen</option>
+        <option value="normal">Normale Hand ohne Ausreizen</option>
+      </select>
+    </div>
+    <div id="trumpRecommendationStatus" aria-live="polite" style="font-size:14px; color:var(--color-muted-text); margin:10px 0;"></div>
+    <div id="trumpRecommendationLoading" style="display:none; color:var(--color-primary); font-weight:bold; margin:10px 0;">🤖 Prüfe Karten und berechne eine Empfehlung ...</div>
+    <div id="trumpRecommendationResult" class="recommendation-result" style="display:none; white-space:pre-line;"></div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+      <button type="button" class="neutral" onclick="retakeTrumpRecommendationPhoto()">Neues Foto</button>
+      <button type="button" id="analyzeTrumpRecommendationBtn" class="primary" onclick="analyzeTrumpRecommendation()" disabled>Analysieren</button>
+      <button type="button" class="neutral" onclick="closeTrumpRecommendation()">Schließen</button>
+    </div>
+  </div>
+</div>
+
 <script src="app.js"></script>
 <script>
   function forceUpdate() {
@@ -575,7 +640,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       // Register without timestamp to avoid infinite reload loops
-      navigator.serviceWorker.register('./service-worker.js?v=34')
+      navigator.serviceWorker.register('./service-worker.js?v=37')
         .then(registration => {
           console.log('ServiceWorker registered');
           // Check for updates

@@ -455,7 +455,7 @@ function addRound() {
   roundsTeam1.push(p1);
   roundsTeam2.push(p2);
   // store per-round metadata so we can show breakdowns later
-  roundsMeta.push({ match: (match1 ? 1 : (match2 ? 2 : 0)), base1: base1, base2: base2, weis1: weis1, weis2: weis2 });
+  roundsMeta.push({ match: (match1 ? 1 : (match2 ? 2 : 0)), base1: base1, base2: base2, weis1: weis1, weis2: weis2, winner: finish1 ? 1 : (finish2 ? 2 : 0) });
 
   // Nach der ersten Runde Einstellungen sperren
   if (roundsTeam1.length === 1) lockSettings();
@@ -720,6 +720,12 @@ function updateChart() {
   const labels = roundsTeam1.map((_,i)=>`Runde ${i+1}`);
   const team1Cumulative = cumulative(roundsTeam1);
   const team2Cumulative = cumulative(roundsTeam2);
+  const team1ChartData = team1Cumulative.slice();
+  const team2ChartData = team2Cumulative.slice();
+  const lastRoundIndex = roundsTeam1.length - 1;
+  const lastRoundWinner = lastRoundIndex >= 0 ? roundsMeta[lastRoundIndex]?.winner : 0;
+  if (lastRoundWinner === 1) team2ChartData[lastRoundIndex] = null;
+  if (lastRoundWinner === 2) team1ChartData[lastRoundIndex] = null;
   const total1 = team1Cumulative.length ? team1Cumulative[team1Cumulative.length - 1] : 0;
   const total2 = team2Cumulative.length ? team2Cumulative[team2Cumulative.length - 1] : 0;
   const chartColors = getChartThemeColors();
@@ -785,7 +791,7 @@ function updateChart() {
       datasets: [
         {
           label: makeLegendLabel(name1, total1, target1),
-          data: team1Cumulative,
+          data: team1ChartData,
           tension:0.3,
           borderColor: 'rgba(13,74,145,0.95)',
           backgroundColor: 'rgba(13,74,145,0.1)',
@@ -795,7 +801,7 @@ function updateChart() {
         },
         {
           label: makeLegendLabel(name2, total2, target2),
-          data: team2Cumulative,
+          data: team2ChartData,
           tension:0.3,
           borderColor: 'rgba(249,168,37,0.95)',
           backgroundColor: 'rgba(249,168,37,0.15)',
@@ -1271,14 +1277,23 @@ function setupRoundInputToggle() {
       ownInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
-  function wireFinishCheckbox(finishBox, oppositeFinishBox) {
+  function wireFinishCheckbox(finishBox, oppositeFinishBox, opposingInput, opposingWeis, opposingMatchBox) {
     if (!finishBox) return;
     finishBox.addEventListener('change', () => {
       if (finishBox.checked) {
         if (oppositeFinishBox) oppositeFinishBox.checked = false;
         r1.disabled = false;
         r2.disabled = false;
+        (finishBox === f1 ? r1 : r2).placeholder = '80';
+        opposingInput.placeholder = '';
+        opposingInput.value = '';
+        opposingInput.dispatchEvent(new Event('input', { bubbles: true }));
+        opposingWeis.value = '';
+        opposingWeis.dispatchEvent(new Event('input', { bubbles: true }));
+        if (opposingMatchBox) opposingMatchBox.checked = false;
       } else {
+        r1.placeholder = '80';
+        r2.placeholder = '80';
         const firstInput = r1.value.trim() ? r1 : r2;
         const otherInput = firstInput === r1 ? r2 : r1;
         const matchBox = firstInput === r1 ? m1 : m2;
@@ -1299,8 +1314,8 @@ function setupRoundInputToggle() {
   r2.addEventListener('blur', ()=>{ if (r2.value.toString().trim() === '' && r1.value.toString().trim() === '') r1.disabled = false; });
   wireMatchCheckbox(m1, r1, m2);
   wireMatchCheckbox(m2, r2, m1);
-  wireFinishCheckbox(f1, f2);
-  wireFinishCheckbox(f2, f1);
+  wireFinishCheckbox(f1, f2, r2, document.getElementById('roundWeis2'), m2);
+  wireFinishCheckbox(f2, f1, r1, document.getElementById('roundWeis1'), m1);
   updateToggle(r1,r2,m1,m2);
   updateToggle(r2,r1,m2,m1);
 }
@@ -1484,12 +1499,452 @@ function isBetaProgramEnabled() {
 
 function updateBetaScoringControls() {
   const enabled = isBetaProgramEnabled();
-  ['roundFinish1', 'roundFinish2'].forEach(id => {
-    const checkbox = document.getElementById(id);
-    if (checkbox && checkbox.parentElement) checkbox.parentElement.hidden = !enabled;
+  document.querySelectorAll('.beta-only-control').forEach(control => {
+    control.hidden = !enabled;
   });
-  const hint = document.getElementById('betaRoundHint');
-  if (hint) hint.hidden = !enabled;
+}
+
+function toggleRoundHelp(button) {
+  const message = button.parentElement.querySelector('.round-help-text');
+  if (!message) return;
+  message.hidden = !message.hidden;
+  button.setAttribute('aria-expanded', String(!message.hidden));
+}
+
+let currentTrumpRecommendationBase64 = null;
+let recognizedTrumpRecommendationCards = null;
+
+function openTrumpRecommendation() {
+  if (!isBetaProgramEnabled()) return;
+  if (!localStorage.getItem('openaiApiKey')) {
+    alert('Bitte gib zuerst deinen OpenAI API Key in den Einstellungen ein.');
+    openSettings();
+    return;
+  }
+
+  currentTrumpRecommendationBase64 = null;
+  recognizedTrumpRecommendationCards = null;
+  document.getElementById('trumpRecommendationResult').style.display = 'none';
+  document.getElementById('trumpRecommendationStatus').textContent = 'Wähle ein Foto deiner Karten aus.';
+  document.getElementById('trumpRecommendationPreview').style.display = 'none';
+  document.getElementById('trumpRecommendationPlayers').value = 'auto';
+  document.getElementById('trumpRecommendationPhase').value = 'auto';
+  document.getElementById('trumpRecommendationPhaseField').style.display = 'none';
+  document.getElementById('analyzeTrumpRecommendationBtn').disabled = true;
+  document.getElementById('analyzeTrumpRecommendationBtn').textContent = 'Analysieren';
+  const overlay = document.getElementById('trumpRecommendationOverlay');
+  overlay.classList.add('active');
+  overlay.setAttribute('aria-hidden', 'false');
+  document.getElementById('trumpRecommendationCameraInput').click();
+}
+
+function handleTrumpRecommendationPhoto(input) {
+  if (!input.files || !input.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = function(event) {
+    currentTrumpRecommendationBase64 = event.target.result;
+    recognizedTrumpRecommendationCards = null;
+    document.getElementById('trumpRecommendationPreviewImg').src = currentTrumpRecommendationBase64;
+    document.getElementById('trumpRecommendationPreview').style.display = 'block';
+    document.getElementById('trumpRecommendationResult').style.display = 'none';
+    document.getElementById('trumpRecommendationStatus').textContent = 'Foto bereit. Karten bitte möglichst vollständig und gut getrennt abbilden.';
+    document.getElementById('trumpRecommendationPlayers').value = 'auto';
+    document.getElementById('trumpRecommendationPhase').value = 'auto';
+    document.getElementById('trumpRecommendationPhaseField').style.display = 'none';
+    document.getElementById('analyzeTrumpRecommendationBtn').disabled = false;
+    document.getElementById('analyzeTrumpRecommendationBtn').textContent = 'Analysieren';
+  };
+  reader.onerror = function() {
+    document.getElementById('trumpRecommendationStatus').textContent = 'Das Foto konnte nicht geladen werden. Bitte nimm ein neues Foto auf.';
+  };
+  reader.readAsDataURL(input.files[0]);
+  input.value = '';
+}
+
+function retakeTrumpRecommendationPhoto() {
+  document.getElementById('trumpRecommendationCameraInput').click();
+}
+
+function closeTrumpRecommendation() {
+  const overlay = document.getElementById('trumpRecommendationOverlay');
+  overlay.classList.remove('active');
+  overlay.setAttribute('aria-hidden', 'true');
+  currentTrumpRecommendationBase64 = null;
+  recognizedTrumpRecommendationCards = null;
+  document.getElementById('trumpRecommendationCameraInput').value = '';
+}
+
+function possibleTrumpRecommendationPlayers(cardCount) {
+  const candidates = [];
+  if (cardCount >= 10 && cardCount <= 16) candidates.push(3);
+  if (cardCount === 9) candidates.push(4);
+  if (cardCount >= 6 && cardCount <= 11) candidates.push(5);
+  if (cardCount === 6) candidates.push(6);
+  return candidates;
+}
+
+function resolveTrumpRecommendationPhase(playerCount, cardCount, selectedPhase) {
+  if (selectedPhase !== 'auto') {
+    const valid = {
+      beforePickup: (playerCount === 3 && cardCount === 10) || (playerCount === 5 && cardCount === 6),
+      exchange: (playerCount === 3 && cardCount > 10 && cardCount <= 16) || (playerCount === 5 && cardCount > 6 && cardCount <= 11),
+      afterDiscard: (playerCount === 3 && cardCount === 10) || (playerCount === 5 && cardCount === 6),
+      normal: (playerCount === 4 && cardCount === 9) || (playerCount === 6 && cardCount === 6)
+    };
+    return valid[selectedPhase] ? { phase: selectedPhase } : { error: 'Die gewählte Spielphase passt nicht zur erkannten Kartenanzahl.' };
+  }
+
+  if ((playerCount === 3 && cardCount === 10) || (playerCount === 5 && cardCount === 6)) {
+    return { ambiguous: true };
+  }
+  if ((playerCount === 3 && cardCount > 10 && cardCount <= 16) || (playerCount === 5 && cardCount > 6 && cardCount <= 11)) {
+    return { phase: 'exchange' };
+  }
+  if ((playerCount === 4 && cardCount === 9) || (playerCount === 6 && cardCount === 6)) {
+    return { phase: 'normal' };
+  }
+  return { phase: 'afterDiscard' };
+}
+
+function normalizeRecommendationCardList(cards, label) {
+  if (!Array.isArray(cards)) throw new Error(`Die Kartenerkennung für „${label}“ ist unvollständig.`);
+  const allowedSuits = ['Eckstein', 'Herz', 'Pik', 'Kreuz'];
+  const allowedRanks = ['Ass', 'König', 'Dame', 'Bube', '10', '9', '8', '7', '6'];
+  return cards.map(card => {
+    if (typeof card !== 'string') throw new Error(`Eine Karte in „${label}“ konnte nicht erkannt werden.`);
+    const parts = card.trim().replace(/\s+/g, ' ').split(' ');
+    if (parts.length !== 2 || allowedSuits.indexOf(parts[0]) === -1 || allowedRanks.indexOf(parts[1]) === -1) {
+      throw new Error(`Die erkannte Karte „${card}“ ist nicht eindeutig. Bitte nimm ein neues Foto auf.`);
+    }
+    return `${parts[0]} ${parts[1]}`;
+  });
+}
+
+function buildTrumpRecommendationPrompt(playerSelection, phaseSelection, recognizedCards) {
+  const gameInstruction = playerSelection === 'auto'
+    ? 'Leite die Spielerzahl nur dann aus der Kartenzahl ab, wenn sie eindeutig ist. Ist sie mehrdeutig, gib im Feld game "unklar" aus und fülle keine strategischen Empfehlungen aus.'
+    : `Die Spielerzahl wurde vom Nutzer auf ${playerSelection} festgelegt.`;
+  const phaseInstruction = phaseSelection === 'auto'
+    ? 'Leite die Phase aus Spielerzahl und Handkartenzahl ab. Wenn 10 Karten im 3er oder 6 Karten im 5er sowohl vor Aufnahme als auch nach dem Ablegen möglich sind, setze phase auf "unklar" und gib keine strategische Empfehlung aus.'
+    : `Die Phase wurde vom Nutzer auf "${phaseSelection}" festgelegt.`;
+  const cardInstruction = recognizedCards
+    ? `Die Karten wurden bereits aus dem Foto erkannt. Verwende exakt diese Karten und ändere die Erkennung nicht:\nHandkarten: ${JSON.stringify(recognizedCards.handCards)}\nBereits abgelegt: ${JSON.stringify(recognizedCards.discardedCards)}\nUnsichere Karten: ${JSON.stringify(recognizedCards.uncertainCards)}`
+    : 'Erkenne die Handkarten und bereits abgelegten Karten getrennt. Wenn keine abgelegten Karten sichtbar sind, gib für discarded_cards ein leeres Array zurück. Karten in unscharfen oder unklaren Bereichen nicht erraten; notiere sie unter uncertain_cards.';
+
+  return `Du bist ein Jass-Berater für eine private Runde mit französischen Altenburger Jasskarten. Es werden ausschließlich Trumpffarben gespielt: Eckstein, Herz, Pik oder Kreuz. Keine Obeabe-, Undeufe- oder Sondervarianten.
+
+Spielregeln dieser Runde:
+- 3er-Ausreizen: 10 Karten als normale Hand, 6 Karten liegen in der Mitte. Der Höchstbietende nimmt alle 6 und legt 6 ab, bis 10 bleiben. Er spielt allein gegen zwei.
+- 4er: 9 Karten pro Person, zwei Teams zu zweit.
+- 5er-Ausreizen: Die Karo 6 (Eckstein 6) ist aus dem Spiel, 6 Karten pro Person und 5 in der Mitte. Der Höchstbietende nimmt alle 5 und legt genau 5 Karten ab, bis 6 bleiben; die abgelegten Karten müssen nicht aus der Mitte stammen. Zwei spielen gegen drei.
+- Beim 5er nennt der Trumpfbestimmer eine mitgehende Karte. Wer diese Karte hält, ist sein Partner. Die genannte Karte darf weder in seiner Hand noch unter seinen bereits abgelegten Karten sein; die Karo 6 darf nie genannt werden.
+- 6er: 6 Karten pro Person, drei Teamspieler gegen drei.
+- Kartenrang im Trumpf: Bube, 9, Ass, König, Dame, 10, 8, 7, 6. In den übrigen Farben: Ass, König, Dame, Bube, 10, 9, 8, 7, 6.
+- Kartenpunkte: Trumpf-Bube/Puur = 20, Trumpf-9/Nell = 14. Ass = 11, König = 4, Dame = 3, Bube = 2 und 10 = 10; diese Werte gelten in allen Farben, außer dass Trumpf-Bube und Trumpf-9 die genannten Trumpfwerte haben. Alle übrigen Karten (9 außerhalb Trumpf sowie 8, 7 und 6) zählen 0.
+- In dieser Runde zählt der letzte Stich zusätzlich 8 Punkte; eine normale Runde hat damit 160 Kartenpunkte. Ein Match zählt 260 Kartenpunkte. Weis-Punkte kommen zusätzlich zu den Kartenpunkten.
+- Trumpf wird nach Aufnahme und Ablegen unmittelbar vor der ersten ausgespielten Karte bestimmt.
+
+Weisregeln dieser Runde:
+- Es zählen ausschließlich Weisen, deren Karten nach dem Ablegen noch auf der Hand sind.
+- Stöck (Trumpf-König und Trumpf-Dame): 20 Punkte.
+- Eine Karte kann grundsätzlich nur für eine Weisung genutzt werden. Ausnahme: Trumpf-König und Trumpf-Dame aus Stöck dürfen zusätzlich in weiteren Weisungen verwendet werden, zum Beispiel der Trumpf-König zugleich für Stöck und Vier Könige. Die Punkte dieser Weisungen werden addiert; andere Karten dürfen nicht doppelt verwendet werden.
+- Vier Buben: 200 Punkte; vier Neuner: 150 Punkte.
+- Vier Asse, Könige, Damen oder 10er: je 100 Punkte.
+- Folgen in derselben Farbe, ohne besondere Trumpfwertung: 3 Karten = 20, 4 = 50, 5 = 100, 6 = 120, 7 = 150 Punkte. Verwende keine nicht aufgeführten Folgenwerte.
+
+Nur die abgebildeten Karten sind bekannt. Beurteile die Trumpfwahl vorsichtig, ohne gegnerische oder Partnerkarten zu erfinden. Eine Empfehlung ist eine strategische Orientierung, keine sichere Gewinnvorhersage. Werte beim Ablegen nur Weisungen, die in der verbleibenden Hand erhalten bleiben. Beurteile zugleich die erwartbaren Kartenpunkte aus Stichen: Eine Karte bringt ihre Kartenpunkte nur, wenn der Stich mit dieser Karte gewonnen wird; der Kartenwert auf der Hand ist nicht automatisch ein Punktgewinn. Wähle Trumpf und Ablegekarten so, dass die Hand sowohl sinnvolle Weis-Punkte behält als auch realistische Chancen auf wertvolle Stiche hat. Erkläre diese Abwägung getrennt und knapp; bevorzuge weder Weis noch Kartenpunkte isoliert. Berücksichtige die Stöck-Ausnahme beim Berechnen und Auflisten der Weis-Punkte; bei allen anderen Überschneidungen darf eine Karte nur einmal zählen. Gib bei 3er/5er im Austausch genau so viele noch vorhandene Karten zum Ablegen an, wie über der normalen Handgröße liegen: 10 Karten im 3er, 6 im 5er.
+Für die mitgehende Karte im 5er wähle nur eine Karte, die weder in Handkarten noch in bereits abgelegten Karten liegt und nicht Eckstein 6 ist. Sie muss deshalb bei einem der anderen Spieler liegen. Gib keine mitgehende Karte aus, wenn die Phase vor der Aufnahme ist oder die Kartenlage das nicht sicher erlaubt.
+
+${gameInstruction}
+${phaseInstruction}
+${cardInstruction}
+
+Gib ausschließlich gültiges JSON in diesem Format zurück:
+{
+  "game": "3er" | "4er" | "5er" | "6er" | "unklar",
+  "phase": "beforePickup" | "exchange" | "afterDiscard" | "normal" | "unklar",
+  "hand_cards": ["Herz Ass"],
+  "discarded_cards": [],
+  "uncertain_cards": [],
+  "trump": "Eckstein" | "Herz" | "Pik" | "Kreuz" | null,
+  "discard_cards": [],
+  "called_card": null,
+  "weis_summary": "Nach dem Ablegen erhaltene Weis-Kombinationen und ihre Punktwerte.",
+  "play_points_summary": "Vorsichtige Einschätzung der Kartenpunkte, die mit Stichen erreichbar erscheinen.",
+  "points_balance": "Kurze Gegenüberstellung von Weis-Punkten und erwartbarem Spielpunkt-Potenzial.",
+  "explanation": "Kurze Begründung der Empfehlung."
+}`;
+}
+
+async function requestTrumpRecommendation(playerSelection, phaseSelection, recognizedCards) {
+  const apiKey = localStorage.getItem('openaiApiKey');
+  if (!apiKey) throw new Error('Bitte gib zuerst deinen OpenAI API Key in den Einstellungen ein.');
+  const prompt = buildTrumpRecommendationPrompt(playerSelection, phaseSelection, recognizedCards);
+  const content = recognizedCards
+    ? [{ type: 'text', text: prompt }]
+    : [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: currentTrumpRecommendationBase64, detail: 'high' } }
+      ];
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: 'gpt-6.1-terra',
+      messages: [{ role: 'user', content }],
+      max_tokens: 1200,
+      temperature: 0,
+      response_format: { type: 'json_object' }
+    })
+  });
+  const data = await response.json();
+  if (data.error) throw new Error(data.error.message);
+  if (!response.ok) throw new Error(`Die Anfrage ist fehlgeschlagen (HTTP ${response.status}).`);
+  const answer = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+  if (typeof answer !== 'string') throw new Error('Die KI hat keine lesbare Antwort zurückgegeben.');
+  try {
+    return JSON.parse(answer);
+  } catch (error) {
+    const match = answer.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error('Die KI-Antwort war kein gültiges JSON.');
+    return JSON.parse(match[0]);
+  }
+}
+
+function showTrumpRecommendationClarification(cardCount, candidates, needsPhase) {
+  const result = document.getElementById('trumpRecommendationResult');
+  const playerSelect = document.getElementById('trumpRecommendationPlayers');
+  const phaseField = document.getElementById('trumpRecommendationPhaseField');
+  const status = document.getElementById('trumpRecommendationStatus');
+  const candidateNames = candidates.map(count => `${count}er`).join(' oder ');
+  if (!candidates.length) {
+    status.textContent = `Erkannt: ${cardCount} Handkarten. Das passt zu keiner unterstützten Handgröße. Bitte prüfe das Foto oder nimm es erneut auf.`;
+    result.textContent = `Erkannte Handkarten: ${recognizedTrumpRecommendationCards.handCards.join(', ') || 'keine'}.`;
+    result.style.display = 'block';
+    document.getElementById('analyzeTrumpRecommendationBtn').textContent = 'Neu analysieren';
+    return;
+  }
+  status.textContent = `Erkannt: ${cardCount} Karten auf der Hand${candidateNames ? `; möglich: ${candidateNames}` : ''}. Bitte prüfe die Erkennung und wähle die Spielerzahl.`;
+  if (candidates.length === 1) playerSelect.value = String(candidates[0]);
+  if (needsPhase) {
+    phaseField.style.display = 'block';
+    document.getElementById('trumpRecommendationPhase').value = 'auto';
+    status.textContent = `Erkannt: ${cardCount} Karten im ${playerSelect.value}er. Das kann vor der Aufnahme oder nach dem Ablegen sein. Bitte wähle die Phase.`;
+  }
+  result.textContent = `Erkannte Handkarten (${recognizedTrumpRecommendationCards.handCards.length}): ${recognizedTrumpRecommendationCards.handCards.join(', ') || 'keine'}.\nBereits abgelegt (${recognizedTrumpRecommendationCards.discardedCards.length}): ${recognizedTrumpRecommendationCards.discardedCards.join(', ') || 'keine'}.`;
+  result.style.display = 'block';
+  document.getElementById('analyzeTrumpRecommendationBtn').textContent = 'Mit Auswahl neu berechnen';
+}
+
+function renderTrumpRecommendationResult(result, recognition, playerCount, phase) {
+  const container = document.getElementById('trumpRecommendationResult');
+  const playerName = `${playerCount}er`;
+  const phaseNames = {
+    beforePickup: 'vor Aufnahme aus der Mitte',
+    exchange: 'nach Aufnahme, noch im Ablegen',
+    afterDiscard: 'nach dem Ablegen',
+    normal: 'normale Hand'
+  };
+  const expectedHand = playerCount === 3 ? 10 : playerCount === 4 ? 9 : 6;
+  const discardCount = phase === 'exchange' ? Math.max(recognition.handCards.length - expectedHand, 0) : 0;
+  const discardCards = Array.isArray(result.discard_cards) ? result.discard_cards : [];
+  const trump = ['Eckstein', 'Herz', 'Pik', 'Kreuz'].indexOf(result.trump) !== -1 ? result.trump : null;
+  const messages = [];
+  container.textContent = '';
+
+  const addLine = (label, value) => {
+    const paragraph = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `${label}: `;
+    paragraph.appendChild(strong);
+    paragraph.appendChild(document.createTextNode(value));
+    container.appendChild(paragraph);
+  };
+
+  addLine('Erkanntes Spiel', `${playerName} – ${phaseNames[phase]}`);
+  addLine('Erkannte Handkarten', recognition.handCards.join(', '));
+  if (recognition.discardedCards.length) addLine('Bereits abgelegt', recognition.discardedCards.join(', '));
+  if (recognition.uncertainCards.length) {
+    addLine('Unsichere Erkennung', recognition.uncertainCards.join(', '));
+    messages.push('Mindestens eine Karte wurde unsicher erkannt. Bitte prüfe das Foto, bevor du dich auf die Empfehlung verlässt.');
+  }
+
+  if (!trump) {
+    messages.push('Es wurde keine gültige Trumpffarbe zurückgegeben.');
+  } else {
+    addLine('Trumpfempfehlung', trump);
+  }
+
+  if (phase === 'exchange' && discardCount > 0) {
+    const validDiscards = discardCards.length === discardCount &&
+      discardCards.every(card => recognition.handCards.indexOf(card) !== -1) &&
+      new Set(discardCards).size === discardCards.length;
+    if (validDiscards) {
+      addLine('Noch ablegen', discardCards.join(', '));
+    } else {
+      messages.push(`Die Ablegeempfehlung war nicht vollständig oder enthielt ungültige Karten. Erwartet wurden ${discardCount} Karten aus deiner Hand.`);
+    }
+  }
+
+  let canShowCalledCard = false;
+  if (playerCount === 5 && phase !== 'beforePickup') {
+    const expectedAlreadyDiscarded = phase === 'afterDiscard'
+      ? 5
+      : 11 - recognition.handCards.length;
+    const calledCard = typeof result.called_card === 'string' ? result.called_card.trim().replace(/\s+/g, ' ') : '';
+    const knownCards = recognition.handCards.concat(recognition.discardedCards);
+    const discardCountMatches = recognition.discardedCards.length === expectedAlreadyDiscarded;
+    const calledCardParts = calledCard.split(' ');
+    const validCalledCard = calledCardParts.length === 2 &&
+      ['Eckstein', 'Herz', 'Pik', 'Kreuz'].indexOf(calledCardParts[0]) !== -1 &&
+      ['Ass', 'König', 'Dame', 'Bube', '10', '9', '8', '7', '6'].indexOf(calledCardParts[1]) !== -1;
+    canShowCalledCard = discardCountMatches &&
+      validCalledCard &&
+      knownCards.indexOf(calledCard) === -1 &&
+      calledCard !== 'Eckstein 6';
+    if (canShowCalledCard) {
+      addLine('Mitgehende Karte', calledCard);
+    } else if (!discardCountMatches) {
+      messages.push(`Für eine gültige mitgehende Karte müssen alle bereits abgelegten Karten im Foto getrennt erkennbar sein (erwartet: ${expectedAlreadyDiscarded}).`);
+    } else if (!validCalledCard) {
+      messages.push('Die KI hat keine gültige mitgehende Karte vorgeschlagen.');
+    } else {
+      messages.push('Die vorgeschlagene mitgehende Karte liegt in deiner Hand oder wurde abgelegt und kann deshalb nicht verwendet werden.');
+    }
+  }
+
+  if (result.explanation) addLine('Begründung', String(result.explanation));
+  if (result.weis_summary) addLine('Weis nach dem Ablegen', String(result.weis_summary));
+  if (result.play_points_summary) addLine('Kartenpunkte im Spiel', String(result.play_points_summary));
+  if (result.points_balance) addLine('Punkteabwägung', String(result.points_balance));
+  if (!result.weis_summary || !result.play_points_summary || !result.points_balance) {
+    messages.push('Die KI hat die Abwägung zwischen Weis und Kartenpunkten nicht vollständig angegeben.');
+  }
+  if (phase === 'beforePickup') messages.push('Vor der Aufnahme ist die Trumpfempfehlung nur vorläufig; die aufgenommenen Karten können sie ändern.');
+  messages.forEach(message => {
+    const warning = document.createElement('p');
+    warning.style.color = 'var(--color-danger)';
+    warning.textContent = message;
+    container.appendChild(warning);
+  });
+  if (recognition.uncertainCards.length || !trump || (phase === 'exchange' && discardCount > 0 && discardCards.length !== discardCount)) {
+    const note = document.createElement('p');
+    note.textContent = 'Die Empfehlung ist eine Orientierung und kein sicherer Gewinnplan.';
+    container.appendChild(note);
+  }
+  container.style.display = 'block';
+  document.getElementById('trumpRecommendationStatus').textContent = 'Bitte gleiche das erkannte Spiel und die Karten mit deiner Hand ab.';
+}
+
+async function analyzeTrumpRecommendation() {
+  if (!currentTrumpRecommendationBase64) {
+    document.getElementById('trumpRecommendationStatus').textContent = 'Bitte nimm zuerst ein Foto auf.';
+    return;
+  }
+  if (!isBetaProgramEnabled()) {
+    closeTrumpRecommendation();
+    return;
+  }
+  if (recognizedTrumpRecommendationCards && recognizedTrumpRecommendationCards.uncertainCards.length) {
+    document.getElementById('trumpRecommendationStatus').textContent = 'Mindestens eine Karte wurde unsicher erkannt. Bitte nimm ein neues Foto auf.';
+    return;
+  }
+
+  const button = document.getElementById('analyzeTrumpRecommendationBtn');
+  const loading = document.getElementById('trumpRecommendationLoading');
+  const status = document.getElementById('trumpRecommendationStatus');
+  const playerSelection = document.getElementById('trumpRecommendationPlayers').value;
+  const phaseSelection = document.getElementById('trumpRecommendationPhase').value;
+  let interpretation = null;
+
+  if (recognizedTrumpRecommendationCards) {
+    const candidates = possibleTrumpRecommendationPlayers(recognizedTrumpRecommendationCards.handCards.length);
+    if (playerSelection === 'auto' && candidates.length !== 1) {
+      showTrumpRecommendationClarification(recognizedTrumpRecommendationCards.handCards.length, candidates, false);
+      return;
+    }
+    const playerCount = playerSelection === 'auto' ? candidates[0] : Number(playerSelection);
+    if (candidates.indexOf(playerCount) === -1) {
+      status.textContent = `Die erkannte Hand mit ${recognizedTrumpRecommendationCards.handCards.length} Karten passt nicht zur gewählten Spielerzahl. Bitte prüfe die Karten oder nimm ein neues Foto auf.`;
+      return;
+    }
+    interpretation = resolveTrumpRecommendationPhase(playerCount, recognizedTrumpRecommendationCards.handCards.length, phaseSelection);
+    if (interpretation.ambiguous) {
+      showTrumpRecommendationClarification(recognizedTrumpRecommendationCards.handCards.length, [playerCount], true);
+      return;
+    }
+    if (interpretation.error) {
+      status.textContent = interpretation.error;
+      document.getElementById('trumpRecommendationPhaseField').style.display = 'block';
+      return;
+    }
+  }
+
+  button.disabled = true;
+  loading.style.display = 'block';
+  document.getElementById('trumpRecommendationResult').style.display = 'none';
+  status.textContent = 'Die Karten und Spielvariante werden geprüft ...';
+
+  try {
+    const result = await requestTrumpRecommendation(playerSelection, phaseSelection, recognizedTrumpRecommendationCards);
+    let recognition;
+    if (recognizedTrumpRecommendationCards) {
+      recognition = recognizedTrumpRecommendationCards;
+    } else {
+      const handCards = normalizeRecommendationCardList(result.hand_cards, 'Handkarten');
+      const discardedCards = normalizeRecommendationCardList(result.discarded_cards || [], 'abgelegte Karten');
+      const uncertainCards = normalizeRecommendationCardList(result.uncertain_cards || [], 'unsichere Karten');
+      const allCards = handCards.concat(discardedCards);
+      if (new Set(allCards).size !== allCards.length) {
+        throw new Error('Mindestens eine Karte wurde doppelt erkannt. Bitte nimm ein neues Foto auf.');
+      }
+      recognition = { handCards, discardedCards, uncertainCards };
+      recognizedTrumpRecommendationCards = recognition;
+      if (uncertainCards.length) {
+        status.textContent = `Die KI konnte ${uncertainCards.length} Karte(n) nicht sicher erkennen. Bitte ordne die Karten klarer an und nimm ein neues Foto auf.`;
+        const recognitionResult = document.getElementById('trumpRecommendationResult');
+        recognitionResult.textContent = `Erkannte Handkarten: ${handCards.join(', ') || 'keine'}.\nUnsichere Karten: ${uncertainCards.join(', ')}.`;
+        recognitionResult.style.display = 'block';
+        return;
+      }
+    }
+
+    const candidates = possibleTrumpRecommendationPlayers(recognition.handCards.length);
+    if (playerSelection === 'auto' && candidates.length !== 1) {
+      showTrumpRecommendationClarification(recognition.handCards.length, candidates, false);
+      return;
+    }
+    const playerCount = playerSelection === 'auto' ? candidates[0] : Number(playerSelection);
+    if (candidates.indexOf(playerCount) === -1) {
+      status.textContent = `Erkannt wurden ${recognition.handCards.length} Handkarten. Das passt nicht zur gewählten Spielerzahl; bitte prüfe Foto und Auswahl.`;
+      document.getElementById('trumpRecommendationResult').textContent = `Erkannte Handkarten: ${recognition.handCards.join(', ')}`;
+      document.getElementById('trumpRecommendationResult').style.display = 'block';
+      return;
+    }
+
+    interpretation = resolveTrumpRecommendationPhase(playerCount, recognition.handCards.length, phaseSelection);
+    if (interpretation.ambiguous) {
+      showTrumpRecommendationClarification(recognition.handCards.length, [playerCount], true);
+      return;
+    }
+    if (interpretation.error) {
+      status.textContent = interpretation.error;
+      document.getElementById('trumpRecommendationPhaseField').style.display = 'block';
+      return;
+    }
+
+    renderTrumpRecommendationResult(result, recognition, playerCount, interpretation.phase);
+    button.textContent = 'Neu berechnen';
+  } catch (error) {
+    console.error('Trumpfempfehlung fehlgeschlagen:', error);
+    status.textContent = `Fehler bei der Trumpfempfehlung: ${error.message}`;
+  } finally {
+    button.disabled = false;
+    loading.style.display = 'none';
+  }
 }
 
 // --- Camera Scan Logic ---
@@ -1516,6 +1971,8 @@ if (betaProgramInput) {
       if (finishTeam2Input) finishTeam2Input.checked = false;
       const roundTeam1Input = document.getElementById('roundTeam1');
       const roundTeam2Input = document.getElementById('roundTeam2');
+      roundTeam1Input.placeholder = '80';
+      roundTeam2Input.placeholder = '80';
       if (roundTeam1Input.value.trim()) {
         roundTeam1Input.dispatchEvent(new Event('input', { bubbles: true }));
       } else if (roundTeam2Input.value.trim()) {
@@ -1706,7 +2163,7 @@ async function analyzeImage() {
   
   btn.disabled = true;
   loading.style.display = 'block';
-  loading.textContent = `🤖 GPT-4o zählt für dich ...`;
+  loading.textContent = `🤖 GPT-6.1 Terra zählt für dich ...`;
   
   try {
     const prompt = `
@@ -1743,13 +2200,13 @@ async function analyzeImage() {
         'Authorization': `Bearer ${apiKey}`
       },
       body: JSON.stringify({
-        model: "gpt-4o",
+        model: "gpt-6.1-terra",
         messages: [
           {
             role: "user",
             content: [
               { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: currentScanBase64 } }
+              { type: "image_url", image_url: { url: currentScanBase64, detail: "high" } }
             ]
           }
         ],
