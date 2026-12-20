@@ -1632,7 +1632,10 @@ function openTrumpRecommendation() {
 }
 
 function handleTrumpRecommendationPhoto(input) {
-  if (!input.files || !input.files[0]) return;
+  if (!input.files || !input.files[0]) {
+    document.getElementById('trumpRecommendationStatus').textContent = 'Das Foto wurde nicht übernommen. Bitte nimm ein neues Foto auf.';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = function(event) {
     currentTrumpRecommendationBase64 = event.target.result;
@@ -1656,6 +1659,7 @@ function handleTrumpRecommendationPhoto(input) {
 
 function retakeTrumpRecommendationPhoto() {
   saveTrumpRecommendationDialogState();
+  document.getElementById('trumpRecommendationStatus').textContent = 'Nimm ein neues Foto auf oder wähle ein Bild aus.';
   document.getElementById('trumpRecommendationCameraInput').click();
 }
 

@@ -519,7 +519,7 @@
     </div>
 
     <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--color-border-soft); text-align: center; font-size: 12px; color: var(--color-muted-text);">
-      Jass-Block v46 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
+      Jass-Block v47 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
     </div>
   </div>
 </div>
@@ -694,7 +694,7 @@
   </div>
 </div>
 
-<script src="app.js?v=46"></script>
+<script src="app.js?v=47"></script>
 <script>
   function forceUpdate() {
     if ('serviceWorker' in navigator) {
@@ -718,7 +718,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       // Register without timestamp to avoid infinite reload loops
-      navigator.serviceWorker.register('./service-worker.js?v=46')
+      navigator.serviceWorker.register('./service-worker.js?v=47')
         .then(registration => {
           console.log('ServiceWorker registered');
           // Check for updates
@@ -729,6 +729,8 @@
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         // This fires when the service worker controlling this page changes,
         // eg: the new service worker has skipped waiting and become active
+        const recommendationOverlay = document.getElementById('trumpRecommendationOverlay');
+        if (recommendationOverlay && recommendationOverlay.classList.contains('active')) return;
         window.location.reload();
       });
     });
