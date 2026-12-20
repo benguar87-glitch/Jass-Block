@@ -1725,7 +1725,6 @@ async function requestTrumpRecommendation(playerSelection, phaseSelection, recog
       model: 'gpt-6.1-terra',
       messages: [{ role: 'user', content }],
       max_completion_tokens: 1200,
-      temperature: 0,
       response_format: { type: 'json_object' }
     })
   });
@@ -2282,7 +2281,6 @@ async function analyzeImage() {
           }
         ],
         max_completion_tokens: 500,
-        temperature: 0,
         response_format: { type: "json_object" }
       })
     });
