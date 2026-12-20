@@ -370,8 +370,8 @@ function addRound() {
 
   const match1 = (match1Checkbox?.checked === true) || base1 === 260;
   const match2 = (match2Checkbox?.checked === true) || base2 === 260;
-  const finish1 = isBetaProgramEnabled() && finish1Checkbox?.checked === true;
-  const finish2 = isBetaProgramEnabled() && finish2Checkbox?.checked === true;
+  const finish1 = finish1Checkbox?.checked === true;
+  const finish2 = finish2Checkbox?.checked === true;
   if (match1) {
     base1 = 260;
     if (match1Checkbox) match1Checkbox.checked = true;
@@ -1243,7 +1243,7 @@ function setupRoundInputToggle() {
   if (!r1 || !r2) return;
   function updateToggle(changed, other, matchBox, oppositeMatchBox) {
     const val = changed.value.toString().trim();
-    if (isBetaProgramEnabled() && ((f1 && f1.checked) || (f2 && f2.checked))) {
+    if ((f1 && f1.checked) || (f2 && f2.checked)) {
       other.disabled = false;
       if (val === '' && matchBox) matchBox.checked = false;
       return;
@@ -1406,7 +1406,7 @@ function updateAddButtonState() {
 
   // Need at least one card input (260 now implies a match implicitly)
   const hasCardInput = (r1 && r1.value.toString().trim() !== '') || (r2 && r2.value.toString().trim() !== '');
-  const hasFinishSelected = isBetaProgramEnabled() && (
+  const hasFinishSelected = (
     document.getElementById('roundFinish1')?.checked ||
     document.getElementById('roundFinish2')?.checked
   );
@@ -1497,10 +1497,41 @@ function isBetaProgramEnabled() {
   return localStorage.getItem('jassBetaProgramEnabled') === 'true';
 }
 
-function updateBetaScoringControls() {
-  const enabled = isBetaProgramEnabled();
-  document.querySelectorAll('.beta-only-control').forEach(control => {
-    control.hidden = !enabled;
+function getOpenAiApiKey() {
+  return (localStorage.getItem('openaiApiKey') || '').trim();
+}
+
+const aiFeatureStorageKeys = {
+  trumpRecommendation: 'jassAiTrumpRecommendationEnabled',
+  pointsScan: 'jassAiPointsScanEnabled'
+};
+
+function isAiFeatureEnabled(feature) {
+  const storageKey = aiFeatureStorageKeys[feature];
+  return Boolean(storageKey && getOpenAiApiKey()) && localStorage.getItem(storageKey) === 'true';
+}
+
+function getAiFeatureUnavailableMessage(feature) {
+  const featureName = feature === 'trumpRecommendation' ? 'die Trumpf-Empfehlung' : 'das Punkte-Zählen per Foto';
+  if (!getOpenAiApiKey()) {
+    return `Für ${featureName} wird ein OpenAI-API-Schlüssel benötigt. Trage ihn in den Einstellungen ein und aktiviere diese Funktion anschließend erneut.`;
+  }
+  return `${featureName} ist ausgeschaltet. Du kannst die Funktion in den Einstellungen aktivieren.`;
+}
+
+function showAiFeatureActivationError(message) {
+  const error = document.getElementById('aiFeatureActivationError');
+  if (error) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+  openSettings();
+}
+
+function updateAiFeatureControls() {
+  document.querySelectorAll('.ai-only-control').forEach(control => {
+    const feature = control.dataset.aiFeature;
+    control.hidden = !isAiFeatureEnabled(feature);
   });
 }
 
@@ -1515,10 +1546,8 @@ let currentTrumpRecommendationBase64 = null;
 let recognizedTrumpRecommendationCards = null;
 
 function openTrumpRecommendation() {
-  if (!isBetaProgramEnabled()) return;
-  if (!localStorage.getItem('openaiApiKey')) {
-    alert('Bitte gib zuerst deinen OpenAI API Key in den Einstellungen ein.');
-    openSettings();
+  if (!isAiFeatureEnabled('trumpRecommendation')) {
+    showAiFeatureActivationError(getAiFeatureUnavailableMessage('trumpRecommendation'));
     return;
   }
 
@@ -1677,8 +1706,8 @@ Gib ausschließlich gültiges JSON in diesem Format zurück:
 }
 
 async function requestTrumpRecommendation(playerSelection, phaseSelection, recognizedCards) {
-  const apiKey = localStorage.getItem('openaiApiKey');
-  if (!apiKey) throw new Error('Bitte gib zuerst deinen OpenAI API Key in den Einstellungen ein.');
+  const apiKey = getOpenAiApiKey();
+  if (!isAiFeatureEnabled('trumpRecommendation')) throw new Error(getAiFeatureUnavailableMessage('trumpRecommendation'));
   const prompt = buildTrumpRecommendationPrompt(playerSelection, phaseSelection, recognizedCards);
   const content = recognizedCards
     ? [{ type: 'text', text: prompt }]
@@ -1695,7 +1724,7 @@ async function requestTrumpRecommendation(playerSelection, phaseSelection, recog
     body: JSON.stringify({
       model: 'gpt-6.1-terra',
       messages: [{ role: 'user', content }],
-      max_tokens: 1200,
+      max_completion_tokens: 1200,
       temperature: 0,
       response_format: { type: 'json_object' }
     })
@@ -1844,10 +1873,6 @@ async function analyzeTrumpRecommendation() {
     document.getElementById('trumpRecommendationStatus').textContent = 'Bitte nimm zuerst ein Foto auf.';
     return;
   }
-  if (!isBetaProgramEnabled()) {
-    closeTrumpRecommendation();
-    return;
-  }
   if (recognizedTrumpRecommendationCards && recognizedTrumpRecommendationCards.uncertainCards.length) {
     document.getElementById('trumpRecommendationStatus').textContent = 'Mindestens eine Karte wurde unsicher erkannt. Bitte nimm ein neues Foto auf.';
     return;
@@ -1956,42 +1981,85 @@ let currentScanSessionPoints = 0;
 
 // API Key & Settings Management
 const apiKeyInput = document.getElementById('openaiApiKey');
+const trumpRecommendationEnabledInput = document.getElementById('trumpRecommendationEnabled');
+const pointsScanEnabledInput = document.getElementById('pointsScanEnabled');
+const aiFeatureActivationError = document.getElementById('aiFeatureActivationError');
 const showAiDetailsInput = document.getElementById('showAiDetails');
 const showZeroPointCardsSettings = document.getElementById('showZeroPointCardsSettings');
 const betaProgramInput = document.getElementById('betaProgramEnabled');
-const finishTeam1Input = document.getElementById('roundFinish1');
-const finishTeam2Input = document.getElementById('roundFinish2');
 
+const betaProgramResetKey = 'jassBetaProgramResetForStandardFeatures';
+if (localStorage.getItem(betaProgramResetKey) !== 'true') {
+  localStorage.setItem('jassBetaProgramEnabled', 'false');
+  localStorage.setItem(betaProgramResetKey, 'true');
+}
 if (betaProgramInput) {
   betaProgramInput.checked = isBetaProgramEnabled();
   betaProgramInput.addEventListener('change', () => {
     localStorage.setItem('jassBetaProgramEnabled', betaProgramInput.checked);
-    if (!betaProgramInput.checked) {
-      if (finishTeam1Input) finishTeam1Input.checked = false;
-      if (finishTeam2Input) finishTeam2Input.checked = false;
-      const roundTeam1Input = document.getElementById('roundTeam1');
-      const roundTeam2Input = document.getElementById('roundTeam2');
-      roundTeam1Input.placeholder = '80';
-      roundTeam2Input.placeholder = '80';
-      if (roundTeam1Input.value.trim()) {
-        roundTeam1Input.dispatchEvent(new Event('input', { bubbles: true }));
-      } else if (roundTeam2Input.value.trim()) {
-        roundTeam2Input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    }
-    updateBetaScoringControls();
   });
 }
-updateBetaScoringControls();
 
 if (apiKeyInput) {
   const savedKey = localStorage.getItem('openaiApiKey');
   if (savedKey) apiKeyInput.value = savedKey;
   
   apiKeyInput.addEventListener('change', () => {
-    localStorage.setItem('openaiApiKey', apiKeyInput.value.trim());
+    const apiKey = apiKeyInput.value.trim();
+    localStorage.setItem('openaiApiKey', apiKey);
+    if (!apiKey) {
+      Object.keys(aiFeatureStorageKeys).forEach(feature => {
+        localStorage.setItem(aiFeatureStorageKeys[feature], 'false');
+      });
+      if (trumpRecommendationEnabledInput) trumpRecommendationEnabledInput.checked = false;
+      if (pointsScanEnabledInput) pointsScanEnabledInput.checked = false;
+    }
+    if (aiFeatureActivationError) {
+      aiFeatureActivationError.hidden = true;
+      aiFeatureActivationError.textContent = '';
+    }
+    updateAiFeatureControls();
+    updateAiFeatureSettingsState();
   });
 }
+
+const legacyAiFeaturesEnabled = localStorage.getItem('jassAiFeaturesEnabled') === 'true';
+const hasSavedApiKey = Boolean(getOpenAiApiKey());
+[
+  { input: trumpRecommendationEnabledInput, feature: 'trumpRecommendation' },
+  { input: pointsScanEnabledInput, feature: 'pointsScan' }
+].forEach(({ input, feature }) => {
+  const storageKey = aiFeatureStorageKeys[feature];
+  const savedValue = localStorage.getItem(storageKey);
+  const enabled = hasSavedApiKey && (savedValue === null ? legacyAiFeaturesEnabled : savedValue === 'true');
+  if (input) input.checked = enabled;
+  localStorage.setItem(storageKey, String(enabled));
+
+  if (input) {
+    input.addEventListener('change', () => {
+      const apiKey = apiKeyInput ? apiKeyInput.value.trim() : getOpenAiApiKey();
+      if (apiKey) localStorage.setItem('openaiApiKey', apiKey);
+      if (input.checked && !apiKey) {
+        input.checked = false;
+        localStorage.setItem(storageKey, 'false');
+        showAiFeatureActivationError(getAiFeatureUnavailableMessage(feature));
+        updateAiFeatureControls();
+        updateAiFeatureSettingsState();
+        return;
+      }
+
+      localStorage.setItem(storageKey, String(input.checked));
+      if (aiFeatureActivationError) {
+        aiFeatureActivationError.hidden = true;
+        aiFeatureActivationError.textContent = '';
+      }
+      updateAiFeatureControls();
+      updateAiFeatureSettingsState();
+    });
+  }
+});
+localStorage.removeItem('jassAiFeaturesEnabled');
+updateAiFeatureControls();
 
 if (showAiDetailsInput) {
   const savedDetails = localStorage.getItem('jassShowAiDetails');
@@ -2004,7 +2072,7 @@ if (showAiDetailsInput) {
   
   showAiDetailsInput.addEventListener('change', () => {
     localStorage.setItem('jassShowAiDetails', showAiDetailsInput.checked);
-    updateZeroPointSettingsState();
+    updateAiFeatureSettingsState();
   });
 }
 
@@ -2022,24 +2090,23 @@ if (showZeroPointCardsSettings) {
   });
 }
 
-function updateZeroPointSettingsState() {
-  if (showZeroPointCardsSettings && showAiDetailsInput) {
-    showZeroPointCardsSettings.disabled = !showAiDetailsInput.checked;
-    if (!showAiDetailsInput.checked) {
-      showZeroPointCardsSettings.parentElement.style.opacity = '0.5';
-    } else {
-      showZeroPointCardsSettings.parentElement.style.opacity = '1';
-    }
+function updateAiFeatureSettingsState() {
+  const pointsScanEnabled = Boolean(pointsScanEnabledInput && pointsScanEnabledInput.checked);
+  if (showAiDetailsInput) {
+    showAiDetailsInput.disabled = !pointsScanEnabled;
+    showAiDetailsInput.parentElement.style.opacity = pointsScanEnabled ? '1' : '0.5';
+  }
+  if (showZeroPointCardsSettings) {
+    showZeroPointCardsSettings.disabled = !pointsScanEnabled;
+    showZeroPointCardsSettings.parentElement.style.opacity = pointsScanEnabled ? '1' : '0.5';
   }
 }
 // Init state
-updateZeroPointSettingsState();
+updateAiFeatureSettingsState();
 
 function triggerCamera() {
-  const key = localStorage.getItem('openaiApiKey');
-  if (!key) {
-    alert('Bitte gib zuerst deinen OpenAI API Key in den Einstellungen ein.');
-    openSettings();
+  if (!isAiFeatureEnabled('pointsScan')) {
+    showAiFeatureActivationError(getAiFeatureUnavailableMessage('pointsScan'));
     return;
   }
   document.getElementById('cameraInput').click();
@@ -2155,11 +2222,15 @@ function retakePhoto() {
 async function analyzeImage() {
   const btn = document.getElementById('startScanAnalysisBtn');
   const loading = document.getElementById('scanLoading');
-  const apiKey = localStorage.getItem('openaiApiKey');
+  const apiKey = getOpenAiApiKey();
   const showDetails = document.getElementById('showAiDetails').checked;
   const lastTrick = document.getElementById('scanLastTrick').checked;
   
-  if (!apiKey) return;
+  if (!apiKey || !isAiFeatureEnabled('pointsScan')) {
+    closeScanOverlay();
+    showAiFeatureActivationError(getAiFeatureUnavailableMessage('pointsScan'));
+    return;
+  }
   
   btn.disabled = true;
   loading.style.display = 'block';
@@ -2210,7 +2281,7 @@ async function analyzeImage() {
             ]
           }
         ],
-        max_tokens: 500,
+        max_completion_tokens: 500,
         temperature: 0,
         response_format: { type: "json_object" }
       })

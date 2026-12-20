@@ -1,4 +1,4 @@
-const CACHE_NAME = "jass-pwa-v39";
+const CACHE_NAME = "jass-pwa-v38";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",
