@@ -1544,6 +1544,44 @@ function toggleRoundHelp(button) {
 
 let currentTrumpRecommendationBase64 = null;
 let recognizedTrumpRecommendationCards = null;
+const trumpRecommendationDialogStateKey = 'jassTrumpRecommendationDialogState';
+
+function saveTrumpRecommendationDialogState() {
+  const state = {
+    playerSelection: document.getElementById('trumpRecommendationPlayers').value,
+    discardedSelection: document.getElementById('trumpRecommendationDiscarded').value
+  };
+  sessionStorage.setItem(trumpRecommendationDialogStateKey, JSON.stringify(state));
+}
+
+function restoreTrumpRecommendationDialogState() {
+  const savedState = sessionStorage.getItem(trumpRecommendationDialogStateKey);
+  if (!savedState) return;
+
+  let state;
+  try {
+    state = JSON.parse(savedState);
+  } catch (error) {
+    console.error('Gespeicherter Zustand der Trumpfempfehlung ist ungültig.', error);
+    sessionStorage.removeItem(trumpRecommendationDialogStateKey);
+    return;
+  }
+  if (!state || typeof state !== 'object') {
+    console.error('Gespeicherter Zustand der Trumpfempfehlung hat ein ungültiges Format.');
+    sessionStorage.removeItem(trumpRecommendationDialogStateKey);
+    return;
+  }
+
+  const playerSelect = document.getElementById('trumpRecommendationPlayers');
+  const discardedSelect = document.getElementById('trumpRecommendationDiscarded');
+  playerSelect.value = ['3', '4', '5', '6'].indexOf(state.playerSelection) !== -1 ? state.playerSelection : '';
+  discardedSelect.value = state.discardedSelection === 'yes' ? 'yes' : 'notNeeded';
+  document.getElementById('trumpRecommendationStatus').textContent = 'Bitte wähle ein Foto deiner Karten aus.';
+  document.getElementById('analyzeTrumpRecommendationBtn').disabled = true;
+  const overlay = document.getElementById('trumpRecommendationOverlay');
+  overlay.classList.add('active');
+  overlay.setAttribute('aria-hidden', 'false');
+}
 
 function openTrumpRecommendation() {
   if (!isAiFeatureEnabled('trumpRecommendation')) {
@@ -1557,12 +1595,13 @@ function openTrumpRecommendation() {
   document.getElementById('trumpRecommendationStatus').textContent = 'Wähle ein Foto deiner Karten aus.';
   document.getElementById('trumpRecommendationPreview').style.display = 'none';
   document.getElementById('trumpRecommendationPlayers').value = '';
-  document.getElementById('trumpRecommendationDiscarded').value = 'no';
+  document.getElementById('trumpRecommendationDiscarded').value = 'notNeeded';
   document.getElementById('analyzeTrumpRecommendationBtn').disabled = true;
   document.getElementById('analyzeTrumpRecommendationBtn').textContent = 'Analysieren';
   const overlay = document.getElementById('trumpRecommendationOverlay');
   overlay.classList.add('active');
   overlay.setAttribute('aria-hidden', 'false');
+  saveTrumpRecommendationDialogState();
   document.getElementById('trumpRecommendationCameraInput').click();
 }
 
@@ -1572,6 +1611,9 @@ function handleTrumpRecommendationPhoto(input) {
   reader.onload = function(event) {
     currentTrumpRecommendationBase64 = event.target.result;
     recognizedTrumpRecommendationCards = null;
+    const overlay = document.getElementById('trumpRecommendationOverlay');
+    overlay.classList.add('active');
+    overlay.setAttribute('aria-hidden', 'false');
     document.getElementById('trumpRecommendationPreviewImg').src = currentTrumpRecommendationBase64;
     document.getElementById('trumpRecommendationPreview').style.display = 'block';
     document.getElementById('trumpRecommendationResult').style.display = 'none';
@@ -1587,6 +1629,7 @@ function handleTrumpRecommendationPhoto(input) {
 }
 
 function retakeTrumpRecommendationPhoto() {
+  saveTrumpRecommendationDialogState();
   document.getElementById('trumpRecommendationCameraInput').click();
 }
 
@@ -1597,7 +1640,12 @@ function closeTrumpRecommendation() {
   currentTrumpRecommendationBase64 = null;
   recognizedTrumpRecommendationCards = null;
   document.getElementById('trumpRecommendationCameraInput').value = '';
+  sessionStorage.removeItem(trumpRecommendationDialogStateKey);
 }
+
+document.getElementById('trumpRecommendationPlayers').addEventListener('change', saveTrumpRecommendationDialogState);
+document.getElementById('trumpRecommendationDiscarded').addEventListener('change', saveTrumpRecommendationDialogState);
+restoreTrumpRecommendationDialogState();
 
 function possibleTrumpRecommendationPlayers(cardCount) {
   const candidates = [];
@@ -1639,7 +1687,7 @@ function buildTrumpRecommendationPrompt(playerSelection, discardedSelection, rec
   const gameInstruction = `Der Nutzer hat das ${playerSelection}er gewählt. Verwende genau dieses Spiel und leite die Spielerzahl nicht selbst ab. Wenn die Handkartenzahl nicht dazu passt, gib im Feld game "unklar" aus und fülle keine strategischen Empfehlungen aus.`;
   const discardedInstruction = discardedSelection === 'yes'
     ? 'Der Nutzer hat bereits Karten abgelegt. Erkenne die Handkarten und abgelegten Karten getrennt; verwende die abgelegten Karten bei der Empfehlung. Wenn im 3er genau 10 Handkarten oder im 5er genau 6 Handkarten erkannt werden, ist die Phase nach dem Ablegen.'
-    : 'Der Nutzer hat noch keine Karten abgelegt. Behandle alle Karten im Foto als Handkarten und gib für discarded_cards ein leeres Array zurück. Wenn im 3er genau 10 Handkarten oder im 5er genau 6 Handkarten erkannt werden, ist die Phase vor der Aufnahme aus der Mitte.';
+    : 'Es sind keine abgelegten Karten vorhanden oder nötig. Behandle alle Karten im Foto als Handkarten und gib für discarded_cards ein leeres Array zurück. Wenn im 3er genau 10 Handkarten oder im 5er genau 6 Handkarten erkannt werden, ist die Phase vor der Aufnahme aus der Mitte.';
   const phaseInstruction = 'Leite die Spielphase aus dem gewählten Spiel, der Handkartenzahl und der Angabe zu abgelegten Karten ab. Bei 3er/5er mit mehr Karten als der normalen Handgröße, aber noch Karten zum Ablegen, ist die Phase "exchange". Bei 4er/6er ist die Phase "normal".';
   const cardInstruction = recognizedCards
     ? `Die Karten wurden bereits aus dem Foto erkannt. Verwende exakt diese Karten und ändere die Erkennung nicht:\nHandkarten: ${JSON.stringify(recognizedCards.handCards)}\nBereits abgelegt: ${JSON.stringify(recognizedCards.discardedCards)}\nUnsichere Karten: ${JSON.stringify(recognizedCards.uncertainCards)}`
@@ -1666,7 +1714,7 @@ Weisregeln dieser Runde:
 - Vier Asse, Könige, Damen oder 10er: je 100 Punkte.
 - Folgen in derselben Farbe, ohne besondere Trumpfwertung: 3 Karten = 20, 4 = 50, 5 = 100, 6 = 120, 7 = 150 Punkte. Verwende keine nicht aufgeführten Folgenwerte.
 
-Nur die abgebildeten Karten sind bekannt. Beurteile die Trumpfwahl vorsichtig, ohne gegnerische oder Partnerkarten zu erfinden. Eine Empfehlung ist eine strategische Orientierung, keine sichere Gewinnvorhersage. Werte beim Ablegen nur Weisungen, die in der verbleibenden Hand erhalten bleiben. Beurteile zugleich die erwartbaren Kartenpunkte aus Stichen: Eine Karte bringt ihre Kartenpunkte nur, wenn der Stich mit dieser Karte gewonnen wird; der Kartenwert auf der Hand ist nicht automatisch ein Punktgewinn. Wähle Trumpf und Ablegekarten so, dass die Hand sowohl sinnvolle Weis-Punkte behält als auch realistische Chancen auf wertvolle Stiche hat. Erkläre diese Abwägung getrennt und knapp; bevorzuge weder Weis noch Kartenpunkte isoliert. Berücksichtige die Stöck-Ausnahme beim Berechnen und Auflisten der Weis-Punkte; bei allen anderen Überschneidungen darf eine Karte nur einmal zählen. Gib bei 3er/5er im Austausch genau so viele noch vorhandene Karten zum Ablegen an, wie über der normalen Handgröße liegen: 10 Karten im 3er, 6 im 5er.
+Nur die abgebildeten Karten sind bekannt. Beurteile die Trumpfwahl vorsichtig, ohne gegnerische oder Partnerkarten zu erfinden. Eine Empfehlung ist eine strategische Orientierung, keine sichere Gewinnvorhersage. Werte beim Ablegen nur Weisungen, die in der verbleibenden Hand erhalten bleiben. Beurteile zugleich die erwartbaren Kartenpunkte aus Stichen: Eine Karte bringt ihre Kartenpunkte nur, wenn der Stich mit dieser Karte gewonnen wird; der Kartenwert auf der Hand ist nicht automatisch ein Punktgewinn. Wähle Trumpf und Ablegekarten so, dass die Hand sowohl sinnvolle Weis-Punkte behält als auch realistische Chancen auf wertvolle Stiche hat. Erkläre diese Abwägung getrennt und knapp; bevorzuge weder Weis noch Kartenpunkte isoliert. Berücksichtige die Stöck-Ausnahme beim Berechnen und Auflisten der Weis-Punkte; bei allen anderen Überschneidungen darf eine Karte nur einmal zählen. Gib bei 3er/5er im Austausch genau so viele noch vorhandene Karten zum Ablegen an, wie über der normalen Handgröße liegen: 10 Karten im 3er, 6 im 5er. Halte die Begründung und Punkteabwägung jeweils auf höchstens einen kurzen Satz beschränkt. Gib Kartenpunkte in höchstens zwei kurzen Punkten an.
 Für die mitgehende Karte im 5er wähle nur eine Karte, die weder in Handkarten noch in bereits abgelegten Karten liegt und nicht Eckstein 6 ist. Sie muss deshalb bei einem der anderen Spieler liegen. Gib keine mitgehende Karte aus, wenn die Phase vor der Aufnahme ist oder die Kartenlage das nicht sicher erlaubt.
 
 ${gameInstruction}
@@ -1684,8 +1732,8 @@ Gib ausschließlich gültiges JSON in diesem Format zurück:
   "trump": "Eckstein" | "Herz" | "Pik" | "Kreuz" | null,
   "discard_cards": [],
   "called_card": null,
-  "weis_summary": ["Jede erhaltene Weis-Kombination mit Punktwert als eigener Eintrag."],
-  "play_points_summary": ["Jeder wichtige Aspekt zu erreichbaren Kartenpunkten als eigener Eintrag."],
+  "weis_summary": ["Jede Weis-Kombination als eigener Eintrag: zuerst der Punktwert, dann alle zugehörigen Karten, z. B. 50: Herz 8, Herz 9, Herz 10, Herz Bube. Bei keiner Weis-Kombination ein leeres Array."],
+  "play_points_summary": ["Höchstens zwei kurze Aspekte zu erreichbaren Kartenpunkten."],
   "points_balance": "Kurze Gegenüberstellung von Weis-Punkten und erwartbarem Spielpunkt-Potenzial.",
   "explanation": "Kurze Begründung der Empfehlung."
 }`;
@@ -1737,7 +1785,7 @@ async function requestTrumpRecommendation(playerSelection, discardedSelection, r
     body: JSON.stringify({
       model: 'gpt-6.1-terra',
       messages: [{ role: 'user', content }],
-      max_completion_tokens: 1200,
+      max_completion_tokens: 3000,
       response_format: { type: 'json_object' }
     })
   });
@@ -1873,10 +1921,16 @@ function renderTrumpRecommendationResult(result, recognition, playerCount, phase
   if (result.explanation) addLine('Begründung', String(result.explanation));
   const weisItems = recommendationSummaryItems(result.weis_summary);
   const playPointsItems = recommendationSummaryItems(result.play_points_summary);
-  if (weisItems.length) addList('Weis nach dem Ablegen', weisItems, formatTrumpRecommendationCard);
-  if (playPointsItems.length) addList('Kartenpunkte im Spiel', playPointsItems, formatTrumpRecommendationCard);
+  const hasWeisSummary = Array.isArray(result.weis_summary) ||
+    (typeof result.weis_summary === 'string' && result.weis_summary.trim().length > 0);
+  if (weisItems.length) {
+    addList('Weis nach dem Ablegen', weisItems, formatTrumpRecommendationCard);
+  } else {
+    addLine('Weis nach dem Ablegen', 'Keine');
+  }
   if (result.points_balance) addLine('Punkteabwägung', String(result.points_balance));
-  if (!weisItems.length || !playPointsItems.length || !result.points_balance) {
+  if (playPointsItems.length) addList('Kartenpunkte im Spiel', playPointsItems, formatTrumpRecommendationCard);
+  if (!hasWeisSummary || !playPointsItems.length || !result.points_balance) {
     messages.push('Die KI hat die Abwägung zwischen Weis und Kartenpunkten nicht vollständig angegeben.');
   }
   if (phase === 'beforePickup') messages.push('Vor der Aufnahme ist die Trumpfempfehlung nur vorläufig; die aufgenommenen Karten können sie ändern.');
@@ -1926,8 +1980,8 @@ async function analyzeTrumpRecommendation() {
     }
     if ((discardedSelection === 'yes') !== (recognizedTrumpRecommendationCards.discardedCards.length > 0)) {
       status.textContent = discardedSelection === 'yes'
-        ? 'Du hast „Ja“ gewählt, aber es wurden keine abgelegten Karten erkannt. Bitte nimm ein Foto mit getrennt abgelegten Karten auf oder wähle „Nein“.'
-        : 'Du hast „Nein“ gewählt, aber es wurden getrennt abgelegte Karten erkannt. Bitte wähle „Ja“ oder nimm ein neues Foto auf.';
+        ? 'Du hast „Ja“ gewählt, aber es wurden keine abgelegten Karten erkannt. Bitte nimm ein Foto mit getrennt abgelegten Karten auf oder wähle „Nicht nötig“.'
+        : 'Du hast „Nicht nötig“ gewählt, aber es wurden getrennt abgelegte Karten erkannt. Bitte wähle „Ja“ oder nimm ein neues Foto auf.';
       return;
     }
     interpretation = resolveTrumpRecommendationPhase(playerCount, recognizedTrumpRecommendationCards.handCards.length, discardedSelection);
@@ -1977,8 +2031,8 @@ async function analyzeTrumpRecommendation() {
 
     if ((discardedSelection === 'yes') !== (recognition.discardedCards.length > 0)) {
       status.textContent = discardedSelection === 'yes'
-        ? 'Du hast „Ja“ gewählt, aber es wurden keine abgelegten Karten erkannt. Bitte nimm ein Foto mit getrennt abgelegten Karten auf oder wähle „Nein“.'
-        : 'Du hast „Nein“ gewählt, aber es wurden getrennt abgelegte Karten erkannt. Bitte wähle „Ja“ oder nimm ein neues Foto auf.';
+        ? 'Du hast „Ja“ gewählt, aber es wurden keine abgelegten Karten erkannt. Bitte nimm ein Foto mit getrennt abgelegten Karten auf oder wähle „Nicht nötig“.'
+        : 'Du hast „Nicht nötig“ gewählt, aber es wurden getrennt abgelegte Karten erkannt. Bitte wähle „Ja“ oder nimm ein neues Foto auf.';
       return;
     }
 
