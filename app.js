@@ -1690,7 +1690,8 @@ function possibleTrumpRecommendationPlayers(cardCount) {
   return candidates;
 }
 
-function resolveTrumpRecommendationPhase(playerCount, cardCount, discardedCardCount) {
+function resolveTrumpRecommendationPhase(playerCount, cardCount, discardedCardCount, discardedSelection) {
+  if (discardedSelection !== 'no' && (playerCount === 3 || playerCount === 5)) return 'afterDiscard';
   if ((playerCount === 3 && cardCount === 10) || (playerCount === 5 && cardCount === 6)) {
     const expectedDiscardCount = playerCount === 3 ? 6 : 5;
     return discardedCardCount >= expectedDiscardCount ? 'afterDiscard' : 'beforePickup';
@@ -1723,15 +1724,17 @@ function buildTrumpRecommendationPrompt(playerSelection, discardedSelection, dis
   const selectedGame = `${playerSelection}er`;
   const gameInstruction = `Der Nutzer hat das ${selectedGame} gewählt. Verwende diese Spielvariante verbindlich und setze game auf "${selectedGame}". Leite die Spielvariante nicht selbst ab.`;
   const discardInstruction = discardedSelection === 'no'
-    ? `Der Nutzer benötigt eine Ablageempfehlung mit genau ${discardCount} Karten. Gib ein Array von Alternativen zurück; jede Alternative ist ein eigenes Karten-Array mit exakt ${discardCount} unterschiedlichen Karten aus der Hand. Ersetze die Platzhalter im Formatbeispiel durch tatsächliche Karten aus der Hand. Wenn mehrere gleichwertige Alternativen bestehen, gib höchstens drei an.`
-    : 'Der Nutzer benötigt keine Ablageempfehlung. Gib für discard_cards zwingend ein leeres Array zurück.';
+    ? `Der Nutzer benötigt eine Ablageempfehlung mit genau ${discardCount} Karten. Diese Anzahl bezeichnet Karten, die nach der Aufnahme aus der gesamten Hand abgelegt werden, nicht Karten, die zusätzlich aufgenommen werden. Jede Alternative muss ${discardCount} unterschiedliche Karten aus der aktuell erkannten Hand enthalten. Ersetze die Platzhalter im Formatbeispiel durch tatsächliche Handkarten. Wenn mehrere gleichwertige Alternativen bestehen, gib höchstens drei an.`
+    : 'Der Nutzer hat „Nicht nötig“ gewählt: Es sind keine Karten mehr abzulegen. Behandle die gezeigte Hand als fertig abgelegt und entscheidungsbereit. Gib für discard_cards zwingend ein leeres Array zurück. Erwähne in keinem Antwortfeld, dass noch Karten abgelegt werden müssen, eine bestimmte Anzahl Karten fehlt oder die Trumpfempfehlung wegen einer noch ausstehenden Ablage vorläufig sei. Diese Nutzerauswahl hat Vorrang vor Schlussfolgerungen aus der Handkartenzahl.';
   const discardCardsFormat = discardedSelection === 'no'
     ? `[${JSON.stringify(Array.from({ length: discardCount }, (_, index) => `Karte ${index + 1}`))}]`
     : '[]';
   const calledCardInstruction = playerSelection === '5' && discardedSelection === 'no' && calledCardSelection === 'yes'
     ? 'Der Nutzer möchte eine Mitgehkarte vorgeschlagen bekommen. Das Spiel ist das 5er. Gib sie nur aus, wenn die Phase nicht vor der Aufnahme ist und die Karte weder in Handkarten noch unter den abgelegten Karten liegt. Sonst setze called_card auf null.'
     : 'Der Nutzer möchte keine Mitgehkarte vorgeschlagen bekommen. Setze called_card auf null.';
-  const phaseInstruction = `Leite die Spielphase anhand des gewählten ${selectedGame}, der Handkartenzahl und klar getrennt liegenden, bereits abgelegten Karten ab. Wenn die Phase nicht sicher ist, setze phase auf "unklar".`;
+  const phaseInstruction = discardedSelection === 'no'
+    ? `Leite die Spielphase anhand des gewählten ${selectedGame}, der Handkartenzahl und klar getrennt liegenden, bereits abgelegten Karten ab. Wenn die Phase nicht sicher ist, setze phase auf "unklar".`
+    : `Der Nutzer bestätigt, dass keine Karten mehr abzulegen sind. Behandle die Hand beim gewählten ${selectedGame} als fertig abgelegt; leite aus der Handkartenzahl keinen zusätzlichen Ablagebedarf ab und setze die Phase für 3er/5er auf "afterDiscard".`;
   const cardInstruction = recognizedCards
     ? `Die Karten wurden bereits aus dem Foto erkannt. Verwende exakt diese Karten und ändere die Erkennung nicht:\nHandkarten: ${JSON.stringify(recognizedCards.handCards)}\nBereits abgelegt: ${JSON.stringify(recognizedCards.discardedCards)}\nUnsichere Karten: ${JSON.stringify(recognizedCards.uncertainCards)}`
     : 'Erkenne die Handkarten und gegebenenfalls klar getrennt liegende, bereits abgelegte Karten separat. Wenn keine abgelegten Karten sichtbar sind, gib für discarded_cards ein leeres Array zurück. Karten in unscharfen oder unklaren Bereichen nicht erraten; notiere sie unter uncertain_cards.';
@@ -1739,9 +1742,9 @@ function buildTrumpRecommendationPrompt(playerSelection, discardedSelection, dis
   return `Du bist ein Jass-Berater für eine private Runde mit französischen Altenburger Jasskarten. Es werden ausschließlich Trumpffarben gespielt: Eckstein, Herz, Pik oder Kreuz. Keine Obeabe-, Undeufe- oder Sondervarianten.
 
 Spielregeln dieser Runde:
-- 3er-Ausreizen: 10 Karten als normale Hand, 6 Karten liegen in der Mitte. Der Höchstbietende nimmt alle 6 und legt 6 ab, bis 10 bleiben. Er spielt allein gegen zwei.
+- 3er-Ausreizen: Jeder Spieler hat zunächst 10 Karten; 6 weitere Karten liegen in der Mitte. Nach dem Reizen nimmt der Höchstbietende alle 6 Karten aus der Mitte zu seinen 10 Handkarten dazu und hat vorübergehend 16 Karten. Danach legt er 6 Karten aus dieser gesamten 16-Karten-Hand ab und behält genau 10 Karten. Er spielt allein gegen zwei.
 - 4er: 9 Karten pro Person, zwei Teams zu zweit.
-- 5er-Ausreizen: Die Karo 6 (Eckstein 6) ist aus dem Spiel, 6 Karten pro Person und 5 in der Mitte. Der Höchstbietende nimmt alle 5 und legt genau 5 Karten ab, bis 6 bleiben; die abgelegten Karten müssen nicht aus der Mitte stammen. Zwei spielen gegen drei.
+- 5er-Ausreizen: Vor dem Spiel wird die Karo 6 (Eckstein 6) aus dem Spiel genommen. Jeder Spieler erhält 6 Karten; 5 weitere Karten liegen in der Mitte. Nach dem Reizen nimmt der Höchstbietende alle 5 Karten aus der Mitte zu seinen 6 Handkarten dazu und hat vorübergehend 11 Karten. Danach legt er genau 5 Karten aus dieser gesamten 11-Karten-Hand ab und behält genau 6 Karten. Die 5 abzulegenden Karten werden aus allen 11 Handkarten gewählt; sie müssen nicht genau die 5 aufgenommenen Karten sein. Zwei spielen gegen drei.
 - Beim 5er nennt der Trumpfbestimmer eine mitgehende Karte. Wer diese Karte hält, ist sein Partner. Die genannte Karte darf weder in seiner Hand noch unter seinen bereits abgelegten Karten sein; die Karo 6 darf nie genannt werden.
 - 6er: 6 Karten pro Person, drei Teamspieler gegen drei.
 - Kartenrang im Trumpf: Bube, 9, Ass, König, Dame, 10, 8, 7, 6. In den übrigen Farben: Ass, König, Dame, Bube, 10, 9, 8, 7, 6.
@@ -1876,6 +1879,12 @@ function normalizeDiscardRecommendationOptions(discardCards) {
   if (!Array.isArray(discardCards) || !discardCards.length) return [];
   if (discardCards.every(card => typeof card === 'string')) return [discardCards];
   return discardCards.filter(Array.isArray);
+}
+
+function removeUnrequestedDiscardClaims(text) {
+  const pendingDiscardClaim = /\b(?:noch|weitere|zusätzliche?|fehlen|übrig|vorläufig|muss|müssen|müsste|müssten)\b[^.!?\n]{0,100}\b(?:abzuleg\w*|ableg\w*|ablage\w*|karten?)\b|\b(?:abzuleg\w*|ableg\w*|ablage\w*)\b[^.!?\n]{0,100}\b(?:noch|weitere|fehlen|übrig|muss|müssen)\b/i;
+  const sentences = String(text).match(/[^.!?\n]+[.!?\n]?/g) || [];
+  return sentences.filter(sentence => !pendingDiscardClaim.test(sentence)).join(' ').trim();
 }
 
 function renderTrumpRecommendationResult(result, recognition, phase, discardedSelection, requestedDiscardCount, calledCardSelection) {
@@ -2017,9 +2026,17 @@ function renderTrumpRecommendationResult(result, recognition, phase, discardedSe
     }
   }
 
-  if (result.explanation) addLine('Begründung', String(result.explanation));
+  const explanation = discardedSelection === 'no'
+    ? String(result.explanation || '')
+    : removeUnrequestedDiscardClaims(result.explanation || '');
+  if (explanation) addLine('Begründung', explanation);
   const weisItems = recommendationSummaryItems(result.weis_summary);
-  const playPointsItems = recommendationSummaryItems(result.play_points_summary);
+  const playPointsItems = recommendationSummaryItems(result.play_points_summary)
+    .map(item => discardedSelection === 'no' ? item : removeUnrequestedDiscardClaims(item))
+    .filter(Boolean);
+  const pointsBalance = discardedSelection === 'no'
+    ? String(result.points_balance || '')
+    : removeUnrequestedDiscardClaims(result.points_balance || '');
   const hasWeisSummary = Array.isArray(result.weis_summary) ||
     (typeof result.weis_summary === 'string' && result.weis_summary.trim().length > 0);
   if (weisItems.length) {
@@ -2027,8 +2044,8 @@ function renderTrumpRecommendationResult(result, recognition, phase, discardedSe
   } else {
     addLine('Weisungen', 'Keine');
   }
-  addPointsBalance(result.points_balance ? String(result.points_balance) : '', playPointsItems);
-  if (!hasWeisSummary || !playPointsItems.length || !result.points_balance) {
+  addPointsBalance(pointsBalance, playPointsItems);
+  if (!hasWeisSummary || !playPointsItems.length || !pointsBalance) {
     messages.push('Die KI hat die Abwägung zwischen Weis und Kartenpunkten nicht vollständig angegeben.');
   }
   if (phase === 'beforePickup') messages.push('Vor der Aufnahme ist die Trumpfempfehlung nur vorläufig; die aufgenommenen Karten können sie ändern.');
@@ -2088,7 +2105,8 @@ async function analyzeTrumpRecommendation() {
     const phase = resolveTrumpRecommendationPhase(
       playerCount,
       recognizedTrumpRecommendationCards.handCards.length,
-      recognizedTrumpRecommendationCards.discardedCards.length
+      recognizedTrumpRecommendationCards.discardedCards.length,
+      discardedSelection
     );
     if (discardedSelection === 'no' && phase === 'beforePickup') {
       status.textContent = 'Für eine Ablageempfehlung fotografiere bitte deine Karten nach der Aufnahme aus der Mitte.';
@@ -2134,7 +2152,7 @@ async function analyzeTrumpRecommendation() {
       return;
     }
 
-    const phase = resolveTrumpRecommendationPhase(playerCount, recognition.handCards.length, recognition.discardedCards.length);
+    const phase = resolveTrumpRecommendationPhase(playerCount, recognition.handCards.length, recognition.discardedCards.length, discardedSelection);
     if (discardedSelection === 'no' && phase === 'beforePickup') {
       status.textContent = 'Für eine Ablageempfehlung fotografiere bitte deine Karten nach der Aufnahme aus der Mitte.';
       return;
