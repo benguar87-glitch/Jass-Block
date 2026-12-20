@@ -1,8 +1,8 @@
-const CACHE_NAME = "jass-pwa-v44";
+const CACHE_NAME = "jass-pwa-v45";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",
-  "./app.js?v=44",
+  "./app.js?v=45",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
