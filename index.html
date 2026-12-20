@@ -231,6 +231,7 @@
     .recommendation-result { margin:12px 0; padding:12px; border:1px solid var(--color-border-soft); border-radius:10px; background:var(--color-fill-muted); text-align:left; }
     .recommendation-result h4 { margin:0 0 6px; }
     .recommendation-result p { margin:6px 0; }
+    .recommendation-result ul { margin:0 0 8px; padding-left:22px; }
     #trumpRecommendationOverlay .trump-recommendation-close { margin:0; padding:4px 8px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-fill-muted); color:var(--color-text); font-size:18px; line-height:1; cursor:pointer; }
     #trumpRecommendationOverlay .trump-recommendation-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
     #trumpRecommendationOverlay .trump-recommendation-actions button { flex:1 1 auto; min-height:44px; margin:0; padding:8px 14px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-fill-muted); color:var(--color-text); font-size:16px; font-weight:600; line-height:1.2; cursor:pointer; box-shadow:none; }
@@ -518,7 +519,7 @@
     </div>
 
     <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--color-border-soft); text-align: center; font-size: 12px; color: var(--color-muted-text);">
-      Jass-Block v42 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
+      Jass-Block v43 | <a href="#" onclick="forceUpdate(); return false;" style="color: inherit; text-decoration: underline;">Update erzwingen</a>
     </div>
   </div>
 </div>
@@ -643,28 +644,25 @@
       <h3 style="margin:0;">Trumpf empfehlen</h3>
       <button type="button" class="trump-recommendation-close" onclick="closeTrumpRecommendation()" aria-label="Schließen">✕</button>
     </div>
-    <p style="font-size:14px; color:var(--color-muted-text);">Fotografiere deine Hand. Lege bereits abgelegte Karten getrennt daneben, damit sie bei der Empfehlung berücksichtigt werden. Das Bild wird zur Analyse an OpenAI gesendet.</p>
+    <p style="font-size:14px; color:var(--color-muted-text);">Fotografiere deine Hand. Wenn du bereits Karten abgelegt hast, lege sie getrennt daneben und wähle unten „Ja“. Das Bild wird zur Analyse an OpenAI gesendet.</p>
     <div id="trumpRecommendationPreview" style="display:none; text-align:center; margin:12px 0;">
       <img id="trumpRecommendationPreviewImg" alt="Foto deiner Jasskarten" style="max-width:100%; max-height:260px; border-radius:8px;">
     </div>
     <div class="field" style="display:block; margin:10px 0;">
-      <label for="trumpRecommendationPlayers" style="display:block;">Spiel erkannt / Spielerzahl</label>
+      <label for="trumpRecommendationPlayers" style="display:block;">Welches Spiel?</label>
       <select id="trumpRecommendationPlayers" style="width:100%; padding:8px;">
-        <option value="auto">Automatisch erkennen</option>
+        <option value="" selected disabled>Bitte Spiel auswählen</option>
         <option value="3">3er</option>
         <option value="4">4er</option>
         <option value="5">5er</option>
         <option value="6">6er</option>
       </select>
     </div>
-    <div class="field" id="trumpRecommendationPhaseField" style="display:none; margin:10px 0;">
-      <label for="trumpRecommendationPhase" style="display:block;">Spielphase</label>
-      <select id="trumpRecommendationPhase" style="width:100%; padding:8px;">
-        <option value="auto">Automatisch erkennen</option>
-        <option value="beforePickup">Vor Aufnahme der Karten aus der Mitte</option>
-        <option value="exchange">Aufgenommen, noch am Ablegen</option>
-        <option value="afterDiscard">Nach dem Ablegen</option>
-        <option value="normal">Normale Hand ohne Ausreizen</option>
+    <div class="field" style="display:block; margin:10px 0;">
+      <label for="trumpRecommendationDiscarded" style="display:block;">Hast du bereits Karten abgelegt?</label>
+      <select id="trumpRecommendationDiscarded" style="width:100%; padding:8px;">
+        <option value="no" selected>Nein</option>
+        <option value="yes">Ja</option>
       </select>
     </div>
     <div id="trumpRecommendationStatus" aria-live="polite" style="font-size:14px; color:var(--color-muted-text); margin:10px 0;"></div>
@@ -678,7 +676,7 @@
   </div>
 </div>
 
-<script src="app.js?v=42"></script>
+<script src="app.js?v=43"></script>
 <script>
   function forceUpdate() {
     if ('serviceWorker' in navigator) {
@@ -702,7 +700,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       // Register without timestamp to avoid infinite reload loops
-      navigator.serviceWorker.register('./service-worker.js?v=42')
+      navigator.serviceWorker.register('./service-worker.js?v=43')
         .then(registration => {
           console.log('ServiceWorker registered');
           // Check for updates
