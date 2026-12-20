@@ -1705,6 +1705,33 @@ Gib ausschließlich gültiges JSON in diesem Format zurück:
 }`;
 }
 
+async function getChatCompletionAnswer(response, taskName) {
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(`Der KI-Dienst hat keine lesbare Antwort für ${taskName} zurückgegeben. Bitte versuche es erneut.`);
+  }
+
+  if (data && data.error) {
+    throw new Error(data.error.message || `Der KI-Dienst konnte ${taskName} nicht bearbeiten.`);
+  }
+  if (!response.ok) {
+    throw new Error(`Die Anfrage für ${taskName} ist fehlgeschlagen (HTTP ${response.status}). Bitte versuche es später erneut.`);
+  }
+
+  const choice = data && data.choices && data.choices[0];
+  if (choice && choice.finish_reason === 'length') {
+    throw new Error(`Die KI-Antwort für ${taskName} wurde wegen ihrer Länge abgeschnitten. Bitte teile viele Karten auf mehrere Fotos auf und versuche es erneut.`);
+  }
+
+  const answer = choice && choice.message && choice.message.content;
+  if (typeof answer !== 'string' || !answer.trim()) {
+    throw new Error(`Die KI hat für ${taskName} keine auswertbare Antwort geliefert. Bitte nimm ein scharfes, gut beleuchtetes Foto auf und versuche es erneut.`);
+  }
+  return answer;
+}
+
 async function requestTrumpRecommendation(playerSelection, phaseSelection, recognizedCards) {
   const apiKey = getOpenAiApiKey();
   if (!isAiFeatureEnabled('trumpRecommendation')) throw new Error(getAiFeatureUnavailableMessage('trumpRecommendation'));
@@ -1728,17 +1755,19 @@ async function requestTrumpRecommendation(playerSelection, phaseSelection, recog
       response_format: { type: 'json_object' }
     })
   });
-  const data = await response.json();
-  if (data.error) throw new Error(data.error.message);
-  if (!response.ok) throw new Error(`Die Anfrage ist fehlgeschlagen (HTTP ${response.status}).`);
-  const answer = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-  if (typeof answer !== 'string') throw new Error('Die KI hat keine lesbare Antwort zurückgegeben.');
+  const answer = await getChatCompletionAnswer(response, 'die Trumpf-Empfehlung');
   try {
     return JSON.parse(answer);
   } catch (error) {
     const match = answer.match(/\{[\s\S]*\}/);
-    if (!match) throw new Error('Die KI-Antwort war kein gültiges JSON.');
-    return JSON.parse(match[0]);
+    if (match) {
+      try {
+        return JSON.parse(match[0]);
+      } catch (fallbackError) {
+        console.error('Trumpfempfehlung: Antwort ließ sich nicht als JSON auswerten.', fallbackError);
+      }
+    }
+    throw new Error('Die Antwort zur Trumpf-Empfehlung ließ sich nicht auswerten. Bitte versuche es mit einem klaren Foto erneut.');
   }
 }
 
@@ -2280,18 +2309,12 @@ async function analyzeImage() {
             ]
           }
         ],
-        max_completion_tokens: 500,
+        max_completion_tokens: 1500,
         response_format: { type: "json_object" }
       })
     });
 
-    const data = await response.json();
-    
-    if (data.error) {
-      throw new Error(data.error.message);
-    }
-    
-    const content = data.choices[0].message.content;
+    const content = await getChatCompletionAnswer(response, 'die Punktezählung');
     let result;
     try {
       const jsonMatch = content.match(/\{[\s\S]*\}/);
@@ -2299,7 +2322,10 @@ async function analyzeImage() {
       result = JSON.parse(jsonStr);
     } catch (e) {
       console.error("Parsing Error. Raw content:", content);
-      throw new Error("Konnte Antwort nicht lesen: " + content);
+      throw new Error('Die Antwort ließ sich nicht als Kartenergebnis auswerten. Bitte nimm ein scharfes Foto auf und versuche es erneut. Bei vielen Karten teile sie auf mehrere Fotos auf.');
+    }
+    if (!result || !Array.isArray(result.cards)) {
+      throw new Error('Die KI-Antwort enthält keine gültige Kartenliste. Bitte versuche es mit einem klaren Foto erneut.');
     }
     
     // Calculate total points including Last Trick
